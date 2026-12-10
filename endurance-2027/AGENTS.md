@@ -15,8 +15,8 @@ A mobile-first, static training planner for two endurance events. Serve this dir
 ## Development rules
 - Scope changes to endurance-2027/ only. Do not change root workflows or other projects.
 - Public repository: never commit personal profiles, travel dates, health data, workout exports, secrets, credentials, or identifiable configuration. Never ask users to commit backups.
-- Storage uses a stable localStorage key with schema v1 import and v2 migration. localStorage is shared origin with other Pages projects. No authentication or security boundary. Treat this version as non-sensitive only; for health data or cloud sync, move to a separate origin and an authenticated backend with access controls.
-- Use relative paths; no external runtime dependencies for the initial static app.
+- The shared Pages deployment is a local demo for synthetic data. Production uses a private Google spreadsheet through Google OAuth and a dedicated Pages origin. See DEPLOYMENT.md for setup, backups, and recovery.
+- Keep OAuth access tokens in memory, preserve offline pending changes, and keep service-worker caching scoped to local assets. The browser uses Google Identity Services only for opt-in cloud authentication.
 - Preserve the schema and support migrations, validate imports, avoid inserting untrusted text as HTML.
 - Prioritize iPhone Safari, accessibility, offline-friendly design and robust error handling.
 - Before merging: test a normal browser, mobile viewport, navigation, logging multiple sessions, date boundaries, trips, storage failures and backup round trip. Add automated tests as the app evolves.
@@ -31,4 +31,4 @@ Profile and travel settings may be added manually or imported as a local JSON ba
 
 ## Regression tests
 
-Run `node endurance-2027/smoke.cjs` with Playwright available to Node and a Chromium browser installed. Set `CHROMIUM_PATH` to use an existing system Chromium. The suite starts a loopback server and uses synthetic fixtures for iPhone 13 emulation and desktop Chromium. The production app has no runtime dependencies.
+Run `node endurance-2027/smoke.cjs` with Playwright available to Node and a Chromium browser installed. Set `CHROMIUM_PATH` to use an existing system Chromium. The suite starts a loopback server and uses synthetic fixtures for iPhone 13 emulation and desktop Chromium. The static demo has no external runtime dependencies. For cloud sync and backup regression tests, see DEPLOYMENT.md.

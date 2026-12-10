@@ -6,6 +6,7 @@ const { chromium, devices } = require("playwright");
 
 const types = {
   "index.html":"text/html", "app.css":"text/css", "app.js":"text/javascript",
+  "cloud-config.js":"text/javascript", "sheets.js":"text/javascript", "sync.js":"text/javascript",
   "sw.js":"text/javascript", "manifest.webmanifest":"application/manifest+json",
   "icon-192.png":"image/png", "icon-512.png":"image/png"
 };

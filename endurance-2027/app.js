@@ -1,7 +1,7 @@
 
 "use strict";
 const KEY="endurance-2027:v1", START="2026-12-14";
-const defaults=()=>({version:2,overrides:{},profile:{name:"",age:"",base:"",hours:7,goal:"finish",run:"",bike:""},trips:[],logs:[],checks:{},recovery:[],nutrition:[],gear:{},notes:""});
+const defaults=()=>({version:3,schedule:{},overrides:{},profile:{name:"",age:"",base:"",hours:"7",goal:"finish",run:"",bike:""},trips:[],logs:[],checks:{},recovery:[],nutrition:[],gear:{},notes:""});
 let data=defaults(), storageOK=true, initialReadFailed=false, tab="Home", week=weekFor(today()), selected=today(), month=today().slice(0,7);
 function record(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -20,12 +20,22 @@ function validTrip(trip) {
     && (!(trip.start && trip.end) || trip.start <= trip.end)
     && availabilityOptions().includes(trip.availability);
 }
+let cloud = null;
+let cloudError = "";
+const cloudConfigured = globalThis.ENDURANCE_CLOUD !== null && globalThis.ENDURANCE_CLOUD !== undefined;
+
+function legacyId(entry) {
+  const canonical = JSON.stringify(Object.entries(entry).filter(([key]) => key !== "id").sort(([a],[b]) => a.localeCompare(b,"en")));
+  let hash = 14695981039346656037n;
+  for (const char of canonical) hash = BigInt.asUintN(64,(hash ^ BigInt(char.codePointAt(0))) * 1099511628211n);
+  return hash.toString(16);
+}
 function normalize(d) {
-  if (!record(d) || ![1,2].includes(d.version) || !record(d.profile)) throw Error("Backup incompatible");
+  if (!record(d) || ![1,2,3].includes(d.version) || !record(d.profile)) throw Error("Backup incompatible");
   const clean = defaults();
   for (const key of Object.keys(clean.profile)) {
     const value = d.profile[key];
-    if (typeof value === "string" || (key === "hours" && Number.isFinite(value))) clean.profile[key] = value;
+    if (typeof value === "string" || (key === "hours" && Number.isFinite(value))) clean.profile[key] = String(value);
   }
   const validators = {
     trips: validTrip,
@@ -39,26 +49,48 @@ function normalize(d) {
   for (const [key, validate] of Object.entries(validators)) {
     if (d[key] === undefined) continue;
     if (!Array.isArray(d[key]) || !d[key].every(validate)) throw Error("Registros inválidos: " + key);
-    clean[key] = d[key];
+    const ids = new Set();
+    const counts = new Map();
+    clean[key] = d[key].map(entry => {
+      let id = entry.id === undefined ? "" : String(entry.id);
+      if (d.version < 3 && (!id || ids.has(id))) {
+        const hash = legacyId(entry);
+        const count = (counts.get(hash) ?? 0) + 1;
+        counts.set(hash,count);
+        id = "legacy-" + hash + "-" + count;
+      }
+      if (!id || ids.has(id)) throw Error("Identificadores inválidos: " + key);
+      ids.add(id);
+      if (key === "logs") return {...entry,id,archived:!!entry.archived,
+        rpe:Number(entry.rpe)||0,distance:Number(entry.distance)||0};
+      return {...entry,id};
+    });
   }
-  if (new Set(clean.logs.map(log => log.id)).size !== clean.logs.length) {
-    clean.logs = clean.logs.map((log,index) => ({...log,id:"legacy-"+index}));
-  }
-  for (const key of ["checks","gear","overrides"]) {
+  for (const key of ["checks","gear","overrides","schedule"]) {
     if (d[key] === undefined) continue;
     if (!record(d[key])) throw Error("Configuración inválida: " + key);
     const entries = Object.entries(d[key]);
-    const validEntry = ([date,value]) => key === "overrides"
+    const validEntry = ([date,value]) => ["overrides","schedule"].includes(key)
       ? validDate(date) && record(value) && typeof value.type === "string" && value.type.trim()
-        && validMinutes(value.minutes) && typeof value.travel === "boolean"
+        && validMinutes(value.minutes) && (key === "schedule" || typeof value.travel === "boolean")
       : typeof value === "boolean" && (key !== "checks" || validDate(date));
     if (!entries.every(validEntry)) throw Error("Configuración inválida: " + key);
     clean[key] = Object.fromEntries(entries);
   }
+  if(d.schedule === undefined) clean.schedule = generateSchedule();
   clean.notes = typeof d.notes === "string" ? d.notes : "";
   return clean;
 }
 function save(next = data) {
+  if (cloudConfigured) {
+    if (!cloud?.save(next)) {
+      notice("No se pudo guardar. Exportá los cambios antes de cerrar.");
+      return false;
+    }
+    data = next;
+    notice("Guardado en este dispositivo.");
+    return true;
+  }
   if (initialReadFailed && next === data) {
     notice("No se pudieron leer los datos locales. Importá un backup para reemplazarlos.");
     return false;
@@ -98,11 +130,9 @@ function tripOn(date) {
   return data.trips.filter(trip => trip.start && trip.end && trip.start <= date && date <= trip.end)
     .sort((a,b) => priority[a.availability] - priority[b.availability])[0];
 }
-function session(date) {
+function templateSession(date) {
   const w = weekFor(date);
   const i = (new Date(date).getUTCDay()+6)%7;
-  const trip = tripOn(date);
-  const custom = data.overrides[date];
   const trail = date >= "2027-06-01";
   const types = trail
     ? ["Strength A","Easy run / walk","Easy ride","Strength B","Rest","Long hike / trail","Easy run / walk"]
@@ -120,7 +150,20 @@ function session(date) {
       minutes = 0;
     }
   }
-  if (custom) ({type,minutes} = custom);
+  return {type,minutes};
+}
+function generateSchedule() {
+  const days = (Date.parse("2027-12-31")-Date.parse(START))/DAY+1;
+  return Object.fromEntries(Array.from({length:days},(_,index)=>{
+    const date=dateAt(index);
+    return [date,templateSession(date)];
+  }));
+}
+function session(date) {
+  const i = (new Date(date).getUTCDay()+6)%7;
+  const trip = tripOn(date);
+  const custom = data.overrides[date];
+  let {type,minutes} = custom ?? data.schedule[date] ?? {type:"Rest",minutes:0};
   const original = {type,minutes};
   if (trip && (!custom || custom.travel) && (minutes || type === "GFNY — race day")) {
     const limits = {Rest:0,Limited:20,Moderate:40};
@@ -145,7 +188,9 @@ function render(){const nav=document.getElementById("nav");nav.replaceChildren(.
   button.prepend(symbol);
   if(tab===name)button.setAttribute("aria-current","page");
   return button;
-}));const app=document.getElementById("app");app.replaceChildren();if(!storageOK)app.append(el("p","El almacenamiento local no está disponible. Exportá antes de salir.","warn"));({Home:home,Training:training,Fuel:fuel,Recovery:recovery,Progress:progress,Admin:admin}[tab])(app)}
+}));const app=document.getElementById("app");app.replaceChildren();
+  if(cloudConfigured && !cloud?.status().hasData){app.append(accountCard());updateSyncStatus();return;}
+  if(!storageOK)app.append(el("p","El almacenamiento local no está disponible. Exportá antes de salir.","warn"));({Home:home,Training:training,Fuel:fuel,Recovery:recovery,Progress:progress,Admin:admin}[tab])(app);updateSyncStatus()}
 function dateLabel(date, options={dateStyle:"full"}) {
   return new Intl.DateTimeFormat("es",{...options,timeZone:"UTC"}).format(new Date(date+"T12:00:00Z"));
 }
@@ -167,7 +212,7 @@ function home(app) {
   if(sessionToday.trip)c.append(el("p","Disponibilidad de viaje: "+sessionToday.trip.availability));
   app.append(c);
   const w=plan(weekFor(date));
-  const actual=data.logs.filter(log=>weekFor(log.date)===weekFor(date));
+  const actual=activeLogs().filter(log=>weekFor(log.date)===weekFor(date));
   app.append(add(el("div",null,"grid"),
     metric("Plan esta semana",w.reduce((sum,s)=>sum+s.minutes,0)+" min"),
     metric("Registrado esta semana",actual.reduce((sum,s)=>sum+s.minutes,0)+" min")));
@@ -203,7 +248,7 @@ function calendar() {
   for(let i=0;i<31;i++){
     const date=new Date(first.getTime()+i*DAY).toISOString().slice(0,10);
     if(!date.startsWith(month))break;
-    const s=session(date), logged=data.logs.some(log=>log.date===date);
+    const s=session(date), logged=activeLogs().some(log=>log.date===date);
     const button=btn(i+1,()=>{
       selected=date;
       week=weekFor(date);
@@ -248,19 +293,19 @@ function training(app) {
   check.firstChild.checked=!!data.checks[s.date];
   check.firstChild.onchange=()=>{data.checks[s.date]=check.firstChild.checked;save()};
   daily.append(check,editSession(s));
-  const dailyLogs=data.logs.filter(log=>log.date===s.date);
+  const dailyLogs=activeLogs().filter(log=>log.date===s.date);
   dailyLogs.forEach(log=>daily.append(el("p",log.type+" · "+duration(log.minutes),"session")));
   app.append(daily);
   const w=plan(week), weekly=card("Semana del "+dateLabel(w[0].date,{day:"numeric",month:"short"}));
   const planned=w.reduce((sum,item)=>sum+item.minutes,0);
-  const actual=data.logs.filter(log=>weekFor(log.date)===week).reduce((sum,log)=>sum+log.minutes,0);
+  const actual=activeLogs().filter(log=>weekFor(log.date)===week).reduce((sum,log)=>sum+log.minutes,0);
   weekly.append(el("p",planned+" min planificados · "+actual+" min registrados","muted"));
   w.forEach(item=>weekly.append(add(el("div",null,"session"),btn(item.day,()=>{
     selected=item.date;month=item.date.slice(0,7);render();document.getElementById("day-"+selected).focus();
   }),el("p",item.type+" · "+duration(item.minutes)+(item.trip?" · Viaje":"")+(data.checks[item.date]?" · Completada":"")))));
   app.append(weekly);
   const log=card("Registrar entrenamiento"),{f,finish}=form(log,"Guardar sesión",v=>{
-    data.logs.push({id:crypto.randomUUID?.()??String(Date.now())+Math.random(),date:v.date,type:v.type,minutes:Number(v.minutes),rpe:Number(v.rpe),distance:Number(v.distance)});
+    data.logs.push({id:crypto.randomUUID?.()??String(Date.now())+Math.random(),date:v.date,type:v.type,minutes:Number(v.minutes),archived:false,rpe:Number(v.rpe),distance:Number(v.distance)});
     selected=v.date;month=v.date.slice(0,7);week=weekFor(v.date);save();
   });
   const date=field(f,"Fecha","date",selected,"date");
@@ -272,27 +317,70 @@ function training(app) {
   const d=field(f,"Distancia km (opcional)","distance","","number");d.min=0;d.step=".1";
   finish();app.append(log);
   const gym=card("Strength routines");gym.append(el("h3","A · 2 sets to start"),el("p","Squat 6–8 · Romanian deadlift 8 · Bulgarian split squat 8/side · calf raises 12 · plank 30s."),el("h3","B · 2 sets to start"),el("p","Leg press 8 · step-ups 8/side · slow step-downs 6/side · hip thrust 10 · seated calf raises 12 · side plank 30s."),el("small","Moderate load, controlled technique; leave 2–3 reps in reserve. Easy running: alternate jogging and walking, use the talk test."));app.append(gym)}
-function fuel(app){const c=card("Fuel & hydration");c.append(el("p","Comé suficiente para entrenar y recuperar. Probá el combustible en sesiones largas antes de la carrera. No hay metas personalizadas de calorías sin evaluación."));const {f,finish}=form(c,"Guardar nota",v=>{data.nutrition.push({date:v.date,carbs:v.carbs,water:v.water,note:v.note});save()});field(f,"Fecha","date",today(),"date").required=true;field(f,"Carbohidratos durante la sesión (g)","carbs","","number").min=0;field(f,"Líquidos durante la sesión (ml)","water","","number").min=0;field(f,"Tolerancia / nota","note","","textarea");finish();app.append(c);const h=card("Registro");data.nutrition.slice(-7).reverse().forEach(x=>h.append(el("p",x.date+" · "+(x.carbs||"—")+" g · "+(x.water||"—")+" ml · "+(x.note||""))));app.append(h)}
-function recovery(app){const c=card("Recovery check-in");c.append(el("p","Registro opcional. No ingresar información médica sensible en esta versión compartida de GitHub Pages.","warn"));const {f,finish}=form(c,"Guardar check-in",v=>{data.recovery.push(v);save()});field(f,"Fecha","date",today(),"date").required=true;field(f,"Energía","energy","Normal","select",["Baja","Normal","Alta"]);field(f,"Fatiga","fatigue","Normal","select",["Baja","Normal","Alta"]);field(f,"Sueño (percepción)","sleep","Normal","select",["Malo","Normal","Bueno"]);finish();app.append(c);const h=card("Últimos check-ins");data.recovery.slice(-7).reverse().forEach(x=>h.append(el("p",x.date+" · energía "+x.energy+" · fatiga "+x.fatigue+" · sueño "+x.sleep)));app.append(h)}
-function progress(app){const g=el("div",null,"grid");g.append(metric("Horas registradas",(data.logs.reduce((a,x)=>a+(Number(x.minutes)||0),0)/60).toFixed(1)),metric("Sesiones",data.logs.length));app.append(g);const c=card("Weekly volume");const sums={};data.logs.forEach(l=>{const d=new Date(l.date+"T12:00:00Z");if(!Number.isFinite(d.getTime()))return;d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);const k=d.toISOString().slice(0,10);sums[k]=(sums[k]||0)+Number(l.minutes||0)});const values=Object.entries(sums).sort().slice(-12),max=Math.max(1,...values.map(x=>x[1]));values.forEach(([d,m])=>c.append(el("small",d+" · "+(m/60).toFixed(1)+" h"),add(el("div",null,"bar"),Object.assign(el("div"),{style:"width:"+Math.min(100,m/max*100)+"%"}))));if(!values.length)c.append(el("p","Todavía no hay sesiones."));app.append(c);const h=card("Workout history");data.logs.slice().reverse().forEach(x=>h.append(add(el("div",null,"session"),add(el("div",null,"row"),el("strong",x.date+" · "+x.type+" · "+x.minutes+" min"),btn("Eliminar",()=>{if(confirm("¿Eliminar esta sesión?")){data.logs=data.logs.filter(y=>y.id!==x.id);save();render()}})))));app.append(h)}
+function fuel(app){const c=card("Fuel & hydration");c.append(el("p","Comé suficiente para entrenar y recuperar. Probá el combustible en sesiones largas antes de la carrera. No hay metas personalizadas de calorías sin evaluación."));const {f,finish}=form(c,"Guardar nota",v=>{data.nutrition.push({id:crypto.randomUUID(),date:v.date,carbs:v.carbs,water:v.water,note:v.note});save()});field(f,"Fecha","date",today(),"date").required=true;field(f,"Carbohidratos durante la sesión (g)","carbs","","number").min=0;field(f,"Líquidos durante la sesión (ml)","water","","number").min=0;field(f,"Tolerancia / nota","note","","textarea");finish();app.append(c);const h=card("Registro");data.nutrition.slice(-7).reverse().forEach(x=>h.append(el("p",x.date+" · "+(x.carbs||"—")+" g · "+(x.water||"—")+" ml · "+(x.note||""))));app.append(h)}
+function recovery(app){const c=card("Recovery check-in");if(!cloudConfigured)c.append(el("p","Modo de prueba. Evitá ingresar datos sensibles.","warn"));const {f,finish}=form(c,"Guardar check-in",v=>{data.recovery.push({...v,id:crypto.randomUUID()});save()});field(f,"Fecha","date",today(),"date").required=true;field(f,"Energía","energy","Normal","select",["Baja","Normal","Alta"]);field(f,"Fatiga","fatigue","Normal","select",["Baja","Normal","Alta"]);field(f,"Sueño (percepción)","sleep","Normal","select",["Malo","Normal","Bueno"]);finish();app.append(c);const h=card("Últimos check-ins");data.recovery.slice(-7).reverse().forEach(x=>h.append(el("p",x.date+" · energía "+x.energy+" · fatiga "+x.fatigue+" · sueño "+x.sleep)));app.append(h)}
+function activeLogs(){return data.logs.filter(log=>!log.archived)}
+function progress(app){const g=el("div",null,"grid");g.append(metric("Horas registradas",(activeLogs().reduce((a,x)=>a+(Number(x.minutes)||0),0)/60).toFixed(1)),metric("Sesiones",activeLogs().length));app.append(g);const c=card("Weekly volume");const sums={};activeLogs().forEach(l=>{const d=new Date(l.date+"T12:00:00Z");if(!Number.isFinite(d.getTime()))return;d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);const k=d.toISOString().slice(0,10);sums[k]=(sums[k]||0)+Number(l.minutes||0)});const values=Object.entries(sums).sort().slice(-12),max=Math.max(1,...values.map(x=>x[1]));values.forEach(([d,m])=>c.append(el("small",d+" · "+(m/60).toFixed(1)+" h"),add(el("div",null,"bar"),Object.assign(el("div"),{style:"width:"+Math.min(100,m/max*100)+"%"}))));if(!values.length)c.append(el("p","Todavía no hay sesiones."));app.append(c);const h=card("Workout history");activeLogs().slice().reverse().forEach(x=>h.append(add(el("div",null,"session"),add(el("div",null,"row"),el("strong",x.date+" · "+x.type+" · "+x.minutes+" min"),btn("Eliminar",()=>{if(confirm("¿Eliminar esta sesión?")){if(cloudConfigured)x.archived=true;else data.logs=data.logs.filter(y=>y.id!==x.id);save();render()}})))));app.append(h)}
 function admin(app){const p=card("Athlete profile");const {f,finish}=form(p,"Guardar perfil",v=>{data.profile={...data.profile,...v};save()});field(f,"Nombre (opcional)","name",data.profile.name);field(f,"Edad (opcional)","age",data.profile.age,"number");field(f,"Base / ciudad","base",data.profile.base);field(f,"Horas habituales disponibles","hours",data.profile.hours,"number");field(f,"Objetivo","goal",data.profile.goal,"select",["finish","competitive"]);field(f,"Experiencia running","run",data.profile.run,"textarea");field(f,"Experiencia ciclismo","bike",data.profile.bike,"textarea");finish();p.append(el("small","El perfil es informativo; las cargas son orientativas y no se recalibran automáticamente."));app.append(p);const t=card("Viajes");
   t.append(el("p","En viajes superpuestos se aplica la disponibilidad más restrictiva. Los viajes sin ambas fechas quedan como pendientes."));
-  data.trips.forEach((trip,index)=>{
+  data.trips.forEach(trip=>{
     const details=add(el("details",null,"session"),el("summary",(trip.label||"Viaje")+" · "+(trip.start||"Pendiente")+" — "+(trip.end||"Pendiente")));
-    tripForm(details,trip,index);
+    tripForm(details,trip);
     details.append(btn("Eliminar viaje",()=>{
-      if(confirm("¿Eliminar este viaje?")){data.trips.splice(index,1);save();render();}
+      if(confirm("¿Eliminar este viaje?")){data.trips=data.trips.filter(item=>item.id!==trip.id);save();render();}
     }));
     t.append(details);
   });
-  tripForm(t,{label:"",start:"",end:"",availability:"Limited"},null);
+  tripForm(t,{label:"",start:"",end:"",availability:"Limited"});
   app.append(t);
-  const g=card("Admin & Gear");["GFNY registration","El Cruce lottery / registration","Confirm race dates and rules","Bike tune-up","Trail shoes","Hydration vest","Race nutrition practice","Travel and accommodation","Review readiness with coach"].forEach(k=>{const l=el("label"),x=el("input");x.type="checkbox";x.checked=!!data.gear[k];x.onchange=()=>{data.gear[k]=x.checked;save()};l.append(x,document.createTextNode(" "+k));g.append(l)});app.append(g);const b=card("Data & backups");b.append(el("p","El código es público. Los registros quedan en este navegador, sin autenticación ni sincronización. Las otras apps del mismo dominio pueden acceder a localStorage; no guardes datos sensibles. Para privacidad real, usar un origen separado y almacenamiento autenticado.","warn"),btn("Exportar JSON",()=>{const a=el("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));a.download="endurance-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}));const file=el("input");file.type="file";file.accept=".json,application/json";file.setAttribute("aria-label","Importar backup");file.onchange=async()=>{try{if(!file.files.length)return;const next=normalize(JSON.parse(await file.files[0].text()));if(confirm("¿Reemplazar los registros locales con este backup?")){if(save(next))render()}}catch(e){notice("No se pudo importar: "+e.message)}finally{file.value=""}};b.append(el("label","Importar backup (reemplaza datos locales)"),file);app.append(b)}
-function tripForm(parent,trip,index) {
-  const {f,finish}=form(parent,index===null?"Agregar viaje":"Guardar viaje",v=>{
+  const g=card("Admin & Gear");["GFNY registration","El Cruce lottery / registration","Confirm race dates and rules","Bike tune-up","Trail shoes","Hydration vest","Race nutrition practice","Travel and accommodation","Review readiness with coach"].forEach(k=>{const l=el("label"),x=el("input");x.type="checkbox";x.checked=!!data.gear[k];x.onchange=()=>{data.gear[k]=x.checked;save()};l.append(x,document.createTextNode(" "+k));g.append(l)});app.append(g);const b=card("Datos y respaldos");
+  if (!cloudConfigured) b.append(el("p","Modo local en un origen compartido. Usá solo datos de prueba y exportá un respaldo antes de cambiar de navegador.","warn"));
+  b.append(btn("Exportar JSON",()=>{
+    const link=el("a");
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+    link.download="endurance-backup.json";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  }));
+  const file=el("input");
+  file.type="file";
+  file.accept=".json,application/json";
+  file.setAttribute("aria-label","Importar backup");
+  file.onchange=async()=>{
+    try {
+      if (!file.files.length) return;
+      const imported=normalize(EnduranceSheets.fromBackup(JSON.parse(await file.files[0].text())));
+      const question=cloudConfigured
+        ? "¿Importar registros nuevos y aplicar los ajustes del respaldo? Se conservan los registros existentes."
+        : "¿Reemplazar los registros locales con este backup?";
+      if (confirm(question) && save(cloudConfigured ? EnduranceSync.importRecords(data,imported) : imported)) render();
+    } catch (error) {
+      notice("No se pudo importar: "+error.message);
+    } finally {
+      file.value="";
+    }
+  };
+  b.append(el("label",cloudConfigured?"Importar y combinar respaldo":"Importar backup (reemplaza datos locales)"),file);
+  app.prepend(b);
+  b.append(btn("Regenerar el plan futuro",()=>{
+    if (!confirm("¿Actualizar el plan base desde mañana? Se conservan las sesiones editadas y el historial.")) return;
+    for (const [date,session] of Object.entries(generateSchedule())) {
+      if (date>today()) data.schedule[date]=session;
+    }
+    save();
+    render();
+  }));
+  if (cloudConfigured) app.prepend(accountCard());
+}
+function tripForm(parent,trip) {
+  const {f,finish}=form(parent,!trip.id?"Agregar viaje":"Guardar viaje",v=>{
     if(!validTrip(v)){notice("Revisá las fechas del viaje.");return false;}
-    if(index===null)data.trips.push(v);
-    else data.trips[index]=v;
+    if (!trip.id) data.trips.push({...v,id:crypto.randomUUID()});
+    else {
+      const index = data.trips.findIndex(item=>item.id===trip.id);
+      if (index===-1) { notice("El viaje ya fue eliminado."); return false; }
+      data.trips[index] = {...v,id:trip.id};
+    }
     save();
   });
   field(f,"Nombre del viaje","label",trip.label);
@@ -301,8 +389,96 @@ function tripForm(parent,trip,index) {
   field(f,"Disponibilidad","availability",trip.availability,"select",availabilityOptions());
   finish();
 }
-try{const raw=localStorage.getItem(KEY);if(raw)data=normalize(JSON.parse(raw))}catch(e){storageOK=false;initialReadFailed=true}
-try{render()}catch(e){document.getElementById("app").replaceChildren(el("p","Error al iniciar la app: "+e.message,"warn"))}
+function accountCard() {
+  const section = card("Cuenta y sincronización");
+  const status = cloud?.status();
+  if (cloudError) section.append(el("p",cloudError,"warn"));
+  if (!status) return section;
+  const login = el("form");
+  login.id = "cloud-login";
+  if (!status.hasData) {
+    field(login,"ID de la hoja (vacío para crear una)","sheet","");
+    login.append(el("p","En otro dispositivo, pegá el ID de la misma hoja y elegí la misma cuenta de Google.","muted"));
+  }
+  const submit = el("button","Conectar con Google","primary");
+  submit.type = "submit";
+  login.append(submit);
+  login.onsubmit = event => {
+    event.preventDefault();
+    cloud.connect(String(new FormData(login).get("sheet") ?? "").trim());
+  };
+  section.append(login);
+
+  const actions = el("div",null,"actions");
+  actions.id = "cloud-actions";
+  const retry = btn("Sincronizar ahora",()=>void cloud.sync());
+  retry.id = "cloud-retry";
+  actions.append(retry);
+  if (status.spreadsheetId) {
+    const link = el("a","Abrir hoja");
+    link.href = "https://docs.google.com/spreadsheets/d/" + encodeURIComponent(status.spreadsheetId) + "/edit";
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    actions.append(link,el("small","ID: "+status.spreadsheetId));
+  }
+  section.append(actions);
+
+  const decisions = el("div",null,"actions");
+  decisions.id = "cloud-conflict";
+  for (const [choice,label] of [["local","Conservar cambios de este dispositivo"],["remote","Conservar cambios de la nube"]]) {
+    decisions.append(btn(label,()=>{
+      if (confirm("¿Aplicar esta elección a los registros en conflicto? Los demás cambios se combinarán.")) void cloud.sync(choice);
+    }));
+  }
+  section.append(decisions);
+  return section;
+}
+
+function updateSyncStatus(status = cloud?.status()) {
+  const panel = document.getElementById("sync-status");
+  if (!cloudConfigured) return;
+  panel.hidden = false;
+  const when = date => date ? new Date(date).toLocaleString("es") : "Sin confirmación";
+  panel.textContent = status
+    ? status.message + " · Pendientes: " + status.pending + " · Última sincronización: "
+      + when(status.lastSync) + " · Último respaldo externo: " + when(status.lastBackup)
+    : "Sincronización no disponible";
+  if (!status) return;
+  const login = document.getElementById("cloud-login");
+  if (login) {
+    login.hidden = status.hasData && !status.needsSignIn;
+    login.querySelector("button").disabled = status.busy || !status.ready;
+    document.getElementById("cloud-actions").hidden = !status.hasData;
+    document.getElementById("cloud-retry").disabled = status.busy || !!status.conflict;
+
+    document.getElementById("cloud-conflict").hidden = !status.conflict;
+  }
+}
+
+if (cloudConfigured) {
+  try {
+    cloud = EnduranceSync.start(globalThis.ENDURANCE_CLOUD,{
+      defaults:()=>({...defaults(),schedule:generateSchedule()}),normalize,
+      onData: snapshot=>{
+        data=structuredClone(snapshot);
+        if (!document.activeElement?.matches("input,textarea,select") || document.activeElement.closest("#cloud-login")) render();
+      },
+      onStatus: updateSyncStatus
+    });
+  } catch (error) {
+    cloudError = error.message;
+  }
+} else {
+  data.schedule=generateSchedule();
+  try {
+    const raw=localStorage.getItem(KEY);
+    if (raw) data=normalize(JSON.parse(raw));
+  } catch {
+    storageOK=false;
+    initialReadFailed=true;
+  }
+}
+render();
 
 if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
   navigator.serviceWorker.register("./sw.js").catch(error => console.warn("Offline setup failed",error));

@@ -34,3 +34,5 @@ details summary { cursor:pointer; padding:8px 0; }
 input[type=date] { min-width:0; }
 input[type=file] { max-width:100%; }
 #notice:not(:empty) { padding-bottom:8px; }
+#sync-status { max-width:900px; margin:auto; padding:0 16px; font-size:14px; color:var(--muted); }
+button:disabled { cursor:default; opacity:.55; }
