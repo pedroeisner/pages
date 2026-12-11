@@ -3,14 +3,12 @@
 A mobile-first, static training planner for two endurance events. Serve this directory as a GitHub Pages subpath; no build or server required.
 
 ## Scope
-- Home: season roadmap, event dates, summary.
-- Training: week navigation, planned vs completed sessions, workout logs, strength routines.
-- Fuel: session carbohydrate, fluid and tolerance notes.
-- Recovery: optional perceived energy, fatigue, sleep.
-- Progress: logged weekly minutes and workout history.
-- Admin: profile, travel availability, gear checklist, JSON backup/import.
-- Plan starts 2026-12-14, GFNY target 2027-05-16, El Cruce provisional December 2027. Race dates should be verified before changes.
-- Travel substitutions and training volume are conservative illustrative rules, not individualized medical or coaching advice. No automatic adjustment from profile or health data yet.
+- Today delivers the daily prescription, step-by-step execution, contextual fueling and recovery, and completion logging.
+- Plan links annual blocks, weekly sessions and daily workouts. The checked-in schedules are public reference templates. The athlete’s materialized schedule, overrides and travel live in private storage.
+- Progress uses logged evidence by discipline and describes milestones for both races.
+- Guide includes training principles, exercise illustrations, nutrition, recovery and travel alternatives.
+- More contains race administration, equipment, travel, profile, synchronization and backups.
+- Reference plan starts 2026-12-14, GFNY target 2027-05-16 and El Cruce provisional December 2027. Verify race dates before changing them.
 
 ## Development rules
 - Scope changes to endurance-2027/ only. Do not change root workflows or other projects.
@@ -20,7 +18,7 @@ A mobile-first, static training planner for two endurance events. Serve this dir
 - Preserve the schema and support migrations, validate imports, avoid inserting untrusted text as HTML.
 - Prioritize iPhone Safari, accessibility, offline-friendly design and robust error handling.
 - Before merging: test a normal browser, mobile viewport, navigation, logging multiple sessions, date boundaries, trips, storage failures and backup round trip. Add automated tests as the app evolves.
-- Future work: explicit planned vs actual charts, editable schedule and race dates, adjustable travel availability, safe re-entry after travel, configurable progression gates, PWA manifest/service worker/icons with scope limited to this folder, calendar export. Health/Garmin connections require separate authorization and actual integration; do not imply automatic sync.
+- Health/Garmin connections require separate authorization and actual integration. Race milestones are logged evidence and do not calculate readiness scores.
 - Training prescriptions should be reviewed by the athlete and qualified coach; prioritize consistency, recovery and a sustainable social/work schedule. Do not make aggressive load changes automatically or diagnose health issues.
 
 ## Usage
