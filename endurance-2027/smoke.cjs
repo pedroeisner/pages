@@ -43,6 +43,28 @@ async function exercise(browser, options) {
   }, key);
   const url = "http://127.0.0.1:"+server.address().port+"/pages/endurance-2027/";
   await page.goto(url);
+  if (options.hasTouch) {
+    const cdp = await context.newCDPSession(page);
+    const {width,height} = page.viewportSize();
+    const point = {x:Math.round(width/2),y:Math.round(height/3),gestureSourceType:"touch"};
+    const scale = () => page.evaluate(() => visualViewport.scale);
+    const initialScale = await scale();
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).touchAction),"manipulation");
+    await cdp.send("Input.synthesizeTapGesture",{...point,tapCount:2});
+    assert.equal(await scale(),initialScale);
+    const touches = offset => [
+      {x:point.x-offset,y:point.y,id:1},
+      {x:point.x+offset,y:point.y,id:2}
+    ];
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:touches(15)});
+    for (let offset=25;offset<=105;offset+=12) {
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:touches(offset)});
+    }
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await page.waitForFunction(initial => visualViewport.scale > initial,initialScale,{timeout:5000});
+    await cdp.send("Emulation.setPageScaleFactor",{pageScaleFactor:initialScale});
+    await cdp.detach();
+  }
   const click = name => page.getByRole("button", { name, exact: true }).click();
   const fill = (name,value) => page.getByLabel(name,{exact:true}).fill(value);
   const text = value => page.getByText(value,{exact:true}).first().waitFor();
