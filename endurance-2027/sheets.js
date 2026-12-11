@@ -1,18 +1,18 @@
 "use strict";
 
 const EnduranceSheets = (() => {
-  const MIME = "application/vnd.google-apps.spreadsheet";
   const SCHEMA = {
     Profile: ["id","name","age","base","hours","goal","run","bike"],
     "Training Plan": ["id","type","minutes","travel","removed"],
-    Workouts: ["id","date","type","minutes","rpe","distance","archived"],
+    Workouts: ["id","date","type","minutes","rpe","distance","archived","elevation_m","strength_sets"],
     Nutrition: ["id","date","carbs","water","note"],
     Recovery: ["id","date","energy","fatigue","sleep"],
     Travel: ["id","label","start","end","availability","removed"],
     Admin: ["id","checked","removed"],
     Gear: ["id","checked","removed"],
-    Settings: ["id","notes","last_backup_at"]
+    Settings: ["id","notes","last_backup_at","race_deadlines"]
   };
+  const originalColumns = {Workouts:7, Settings:3};
   const META = "endurance-record";
   const metaValue = (name, id) => JSON.stringify([name, id]);
   const quote = title => "'" + title.replaceAll("'","''") + "'";
@@ -26,7 +26,13 @@ const EnduranceSheets = (() => {
 
   function unpack(name, rows) {
     const columns = SCHEMA[name];
-    if (columns.some((column, index) => rows[0]?.[index] !== column)) throw Error("Encabezados inválidos: " + name);
+    const required = originalColumns[name] ?? columns.length;
+    const allowed = columns.every((column,index)=>{
+      const header = rows[0]?.[index];
+      return header===column || (index>=required && (header==null || header==="")
+        && rows.slice(1).every(row=>row[index]==null || row[index]===""));
+    });
+    if (!allowed) throw Error("Encabezados inválidos: " + name);
     const ids = new Set();
     return rows.slice(1).flatMap((cells,index) => {
       if (!cells.some(cell => cell !== "")) return [];
@@ -66,16 +72,23 @@ const EnduranceSheets = (() => {
     const plan = tables["Training Plan"].filter(row=>!row.removed);
     if (plan.some(row=>! /^(base|override):\d{4}-\d{2}-\d{2}$/.test(row.id))) throw Error("ID inválido en Training Plan");
     const settings = singleton("Settings");
+    function workout(row) {
+      const log = omit(row,"elevation_m","strength_sets");
+      if (row.elevation_m !== "") log.elevation = Number(row.elevation_m);
+      if (row.strength_sets !== "") log.strength = JSON.parse(row.strength_sets);
+      return log;
+    }
     return {
       snapshot:{
         version:3, profile:omit(singleton("Profile"),"id"),
         overrides:Object.fromEntries(plan.filter(row=>row.id.startsWith("override:")).map(row=>[row.id.slice(9),omit(row,"id")])),
         schedule:Object.fromEntries(plan.filter(row=>row.id.startsWith("base:")).map(row=>[row.id.slice(5),omit(row,"id","travel")])),
         ...Object.fromEntries(Object.entries({logs:"Workouts",nutrition:"Nutrition",recovery:"Recovery",trips:"Travel"})
-          .map(([key,name])=>[key,tables[name].filter(row=>!row.removed).map(row=>omit(row))])),
+          .map(([key,name])=>[key,tables[name].filter(row=>!row.removed).map(name==="Workouts"?workout:row=>omit(row))])),
         checks:Object.fromEntries(tables.Admin.filter(row=>!row.removed).map(row=>[row.id,row.checked])),
         gear:Object.fromEntries(tables.Gear.filter(row=>!row.removed).map(row=>[row.id,row.checked])),
-        notes:settings.notes
+        notes:settings.notes,
+        raceDeadlines:settings.race_deadlines ? JSON.parse(settings.race_deadlines) : {}
       },
       lastBackup:settings.last_backup_at || null
     };
@@ -86,11 +99,13 @@ const EnduranceSheets = (() => {
       Profile:[{id:"profile",...snapshot.profile, hours:String(snapshot.profile.hours)}],
       "Training Plan":[...Object.entries(snapshot.schedule).map(([date,row])=>({id:"base:"+date,...row,travel:false})),
         ...Object.entries(snapshot.overrides).map(([date,row])=>({id:"override:"+date,...row}))],
-      Workouts:snapshot.logs.map(log=>({...log,rpe:log.rpe??0,distance:log.distance??0,archived:!!log.archived})),
+      Workouts:snapshot.logs.map(log=>({...log,rpe:log.rpe??0,distance:log.distance??0,archived:!!log.archived,
+        elevation_m:log.elevation??"", strength_sets:log.strength?.length?JSON.stringify(log.strength):""})),
       Nutrition:snapshot.nutrition, Recovery:snapshot.recovery, Travel:snapshot.trips,
       Admin:Object.entries(snapshot.checks).map(([id,checked])=>({id,checked})),
       Gear:Object.entries(snapshot.gear).map(([id,checked])=>({id,checked})),
-      Settings:[{id:"settings",notes:snapshot.notes}]
+      Settings:[{id:"settings",notes:snapshot.notes,
+        race_deadlines:Object.keys(snapshot.raceDeadlines).length?JSON.stringify(snapshot.raceDeadlines):""}]
     };
   }
 
@@ -168,7 +183,8 @@ const EnduranceSheets = (() => {
         const ranges = Object.keys(SCHEMA).map(name=>"ranges="+encodeURIComponent(quote(name))).join("&");
         const response = await request(endpoint(id)+"/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&"+ranges);
         const tables = Object.fromEntries(Object.keys(SCHEMA).map((name,index)=>[name,unpack(name,response.valueRanges[index]?.values ?? [])]));
-        return {...decode(tables),tables,sheet};
+        const headers = Object.fromEntries(Object.keys(SCHEMA).map((name,index)=>[name,response.valueRanges[index].values[0]]));
+        return {...decode(tables),tables,sheet,headers};
       },
       async write(id, remote, snapshot) {
         const desired = encode(snapshot);
@@ -182,11 +198,18 @@ const EnduranceSheets = (() => {
             known.set(item.metadataValue,item);
           }
         }
+        const headers = [];
         const claims = [];
         const inserts = [];
         const patches = [];
         for (const [name, columns] of Object.entries(SCHEMA)) {
           const sheetId = remote.sheet.sheets.find(sheet=>sheet.properties.title===name).properties.sheetId;
+          columns.forEach((column,index)=>{
+            if (remote.headers[name][index] === column) return;
+            headers.push({updateCells:{
+              start:{sheetId,rowIndex:0,columnIndex:index},rows:[{values:[cell(column)]}],fields:"userEnteredValue"
+            }});
+          });
           const existing = rowsById(remote.tables[name]);
           const wanted = rowsById(desired[name]);
           // Workouts are archived. Temporary plan overrides and other intentional removals clear their row.
@@ -223,9 +246,9 @@ const EnduranceSheets = (() => {
             if (old) patches.push({id:rowId, dataFilter:{developerMetadataLookup:{metadataId:tag}},values:[changes]});
           }
         }
-        if (claims.length || inserts.length) {
+        if (headers.length || claims.length || inserts.length) {
           // Each insertion and its unique metadata ID are committed in the same atomic batch.
-          await request(endpoint(id)+":batchUpdate",{requests:[...claims,...inserts]});
+          await request(endpoint(id)+":batchUpdate",{requests:[...headers,...claims,...inserts]});
         }
         if (patches.length) {
           const checked = await request(endpoint(id)+"/values:batchGetByDataFilter",{

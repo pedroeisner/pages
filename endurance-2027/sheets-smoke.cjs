@@ -38,7 +38,11 @@ function handleApi(request,url,body) {
       const claim = item.createDeveloperMetadata?.developerMetadata;
       const range = patch?.start ?? insert ?? claim.location.dimensionRange;
       const sheet = saved.find(sheet=>sheet.properties.sheetId===range.sheetId);
-      if (patch) sheet.rows.splice(range.rowIndex,patch.rows.length,...array(patch));
+      if (patch) array(patch).forEach((values,target)=>{
+        const row = sheet.rows[range.rowIndex+target] ?? [];
+        values.forEach((value,column)=>{row[range.columnIndex+column]=value});
+        sheet.rows[range.rowIndex+target]=row;
+      });
       if (insert) {
         inserted = true;
         sheet.rows.splice(insert.startIndex,0,[]);
@@ -97,7 +101,7 @@ const server = createServer(async (request,response)=>{
     }
     const name = url.pathname.split("/").at(-1) || "index.html";
     const type = types.get(name.slice(name.lastIndexOf(".")));
-    const files = ["index.html","app.css","app.js","cloud-config.js","sheets.js","sync.js","manifest.webmanifest","icon-192.png","icon-512.png","training-hero.webp","sw.js"];
+    const files = ["index.html","app.css","app.js","cloud-config.js","sheets.js","sync.js","manifest.webmanifest","icon-192.png","icon-512.png","coaching.js","sw.js"];
     if (!type || !files.includes(name)) return response.writeHead(404).end();
     let body = await readFile(join(__dirname,name));
     if (name==="cloud-config.js") {
@@ -132,37 +136,47 @@ const server = createServer(async (request,response)=>{
     const first = await device();
     const {page,context} = first;
     function click(page,name) {return page.getByRole("button",{name,exact:true}).click()}
-    function status(page,value) {return page.locator("#sync-status").filter({hasText:value}).waitFor({timeout:12000})}
+    function status(page,value) {
+      const panel = page.locator("#sync-status").filter({hasText:value});
+      return (value==="Sincronizado"?panel.filter({hasText:"Pendientes: 0"}):panel).waitFor({timeout:12000});
+    }
     const tab = name => workbook.find(sheet=>sheet.properties.title===name);
     await click(page,"Conectar con Google");
     await status(page,"Sincronizado");
     assert.equal(tab("Training Plan").rows.length,383+1);
+    // Simulate an existing workbook from the release before the optional fields.
+    tab("Workouts").rows[0].length = 7;
+    tab("Settings").rows.forEach(row=>{row.length = 3});
     await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
     await context.setOffline(true);
-    await click(page,"Plan");
+    await page.getByText("Registrar sesión",{exact:true}).click();
     await page.getByLabel("Minutos",{exact:true}).fill("29");
+    await page.getByLabel("Desnivel positivo (m)",{exact:true}).fill("140");
+    await page.getByLabel("Marcar el entrenamiento del día como completado",{exact:true}).uncheck();
     await click(page,"Guardar sesión");
     await status(page,"Pendientes: 1");
     await page.reload();
     await status(page,"Pendientes: 1");
     await context.setOffline(false);
-    await click(page,"Ajustes");
+    await click(page,"More");
     dropInsertResponse = true;
     await click(page,"Conectar con Google");
     await status(page,"Sincronizado");
     assert.equal(dropped,1);
     assert.equal(tab("Workouts").rows.length,2);
     assert.equal(tab("Workouts").rows[1][3],29);
+    assert.equal(tab("Workouts").rows[0][7],"elevation_m");
+    assert.equal(tab("Workouts").rows[1][7],140);
     tab("Workouts").rows[1][3] = 31; // A direct spreadsheet edit.
     tab("Settings").rows[1][2] = "2027-01-05T12:00:00Z";
     await click(page,"Sincronizar ahora");
     await status(page,"Sincronizado");
-    await click(page,"Progreso");
+    await click(page,"Progress");
     await page.getByText(/31 min/).last().waitFor();
 
     // Concurrent edits to the same field require selection. Other remote fields survive.
     await context.setOffline(true);
-    await click(page,"Ajustes");
+    await click(page,"More");
     await page.getByLabel("Horas habituales disponibles",{exact:true}).fill("8");
     await click(page,"Guardar perfil");
     tab("Profile").rows[1][4] = "9";
@@ -173,6 +187,23 @@ const server = createServer(async (request,response)=>{
     await status(page,"Sincronizado");
     assert.equal(tab("Profile").rows[1][4],"8");
     assert.equal(tab("Profile").rows[1][3],"Synthetic remote field");
+    await page.getByLabel("Fecha límite · GFNY · inscripción",{exact:true}).fill("2027-01-20");
+    await click(page,"Guardar fechas límite");
+    await status(page,"Sincronizado");
+    assert.equal(JSON.parse(tab("Settings").rows[1][3])["gfny-registration"],"2027-01-20");
+    await click(page,"Plan");
+    await click(page,"Diario");
+    await click(page,"Día anterior");
+    await page.getByText("Registrar sesión",{exact:true}).click();
+    await page.getByLabel("Carga en kg",{exact:true}).first().fill("12");
+    await click(page,"Guardar sesión");
+    await status(page,"Sincronizado");
+    const bikeId = tab("Workouts").rows.find(row=>row[3]===31)[0];
+    const strength = tab("Workouts").rows.slice(1).find(row=>row[8]);
+    const strengthSet = JSON.parse(strength[8])[0];
+    assert.equal(strengthSet.kg,12);
+    assert.equal(strengthSet.exercise,"squat");
+
     assert.ok(await page.evaluate(()=>Object.values(localStorage).every(value=>!value.includes("synthetic-token"))));
 
 
@@ -181,7 +212,7 @@ const server = createServer(async (request,response)=>{
     await replacement.page.getByLabel("ID de la hoja (vacío para crear una)").fill(sheetId);
     await click(replacement.page,"Conectar con Google");
     await status(replacement.page,"Sincronizado");
-    await click(replacement.page,"Progreso");
+    await click(replacement.page,"Progress");
     await replacement.page.getByText(/31 min/).last().waitFor();
     await replacement.page.evaluate(()=>localStorage.clear());
     await replacement.page.reload();
@@ -197,17 +228,22 @@ const server = createServer(async (request,response)=>{
     const restored = await device();
     await click(restored.page,"Conectar con Google");
     await status(restored.page,"Sincronizado");
-    await click(restored.page,"Ajustes");
+    await click(restored.page,"More");
     await restored.page.getByLabel("Importar backup",{exact:true}).setInputFiles({
       name:"synthetic.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(backup))
     });
+    await restored.page.getByText("Guardado en este dispositivo.",{exact:true}).waitFor();
     await status(restored.page,"Sincronizado");
-    await click(restored.page,"Progreso");
+    await click(restored.page,"Progress");
     await restored.page.getByText(/31 min/).last().waitFor();
-    assert.equal(tab("Workouts").rows.length,2);
-    await click(restored.page,"Ajustes");
+    assert.equal(tab("Workouts").rows.length,3);
+    await click(restored.page,"More");
     await click(restored.page,"Regenerar el plan futuro");
-    assert.equal(tab("Workouts").rows[1][3],31);
+    const restoredRide = tab("Workouts").rows.find(row=>row[0]===bikeId);
+    assert.equal(restoredRide[3],31);
+    assert.equal(restoredRide[7],140);
+    assert.deepEqual(JSON.parse(tab("Workouts").rows.find(row=>row[0]===strength[0])[8])[0],strengthSet);
+    assert.equal(JSON.parse(tab("Settings").rows[1][3])["gfny-registration"],"2027-01-20");
     console.log("PASS Sheets API simulation: offline reload, ambiguous-write retry, direct edits, conflict resolution, replacement, deletion and backup restore");
   } finally {
     await browser?.close();

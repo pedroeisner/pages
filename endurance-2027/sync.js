@@ -2,7 +2,7 @@
 
 const EnduranceSync = (() => {
   const lists = new Set(["logs", "nutrition", "recovery", "trips"]);
-  const maps = new Set(["checks", "gear", "overrides", "schedule", "profile"]);
+  const maps = new Set(["checks", "gear", "overrides", "schedule", "profile", "raceDeadlines"]);
   const equal = (left, right) => {
     if (left === right) return true;
     if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
@@ -236,7 +236,8 @@ const EnduranceSync = (() => {
           report("No se pudo guardar el cambio en el dispositivo. Exportá los datos antes de cerrar.");
           return false;
         }
-        onStatus(status());
+        if (!busy && !conflict && pending()) report("Cambios pendientes");
+        else onStatus(status());
         if (!conflict && !busy && connected()) schedule(0);
         return true;
       },

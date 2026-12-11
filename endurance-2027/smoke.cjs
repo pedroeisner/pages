@@ -8,7 +8,7 @@ const types = {
   "index.html":"text/html", "app.css":"text/css", "app.js":"text/javascript",
   "cloud-config.js":"text/javascript", "sheets.js":"text/javascript", "sync.js":"text/javascript",
   "sw.js":"text/javascript", "manifest.webmanifest":"application/manifest+json",
-  "icon-192.png":"image/png", "icon-512.png":"image/png", "training-hero.webp":"image/webp"
+  "icon-192.png":"image/png", "icon-512.png":"image/png", "coaching.js":"text/javascript"
 };
 let release = 1;
 const server = createServer(async (request,response) => {
@@ -47,7 +47,24 @@ async function exercise(browser, options) {
   const fill = (name,value) => page.getByLabel(name,{exact:true}).fill(value);
   const text = value => page.getByText(value,{exact:true}).first().waitFor();
   const state = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)),key);
-  await click("Ver calendario");
+  assert.deepEqual(await page.locator("#nav button").allTextContents(),["Today","Plan","Progress","Guide","More"]);
+  assert.equal(await page.locator("#nav [aria-current]").textContent(),"Today");
+  const prescription = page.getByRole("heading",{name:"Easy Ride",exact:true});
+  assert.ok(await prescription.isVisible());
+  const aboveFold = await prescription.boundingBox();
+  assert.ok(aboveFold && aboveFold.y+aboveFold.height<=page.viewportSize().height);
+  assert.equal(await page.getByText("Warm-up",{exact:true}).isVisible(),false);
+  await text("Cómo hacerlo");
+  await page.getByText("Cómo hacerlo",{exact:true}).click();
+  await text("Warm-up");
+  await text("Main set");
+  await text("Cool-down");
+  await click("Plan");
+  await click("Anual");
+  await text("Bloques de entrenamiento");
+  await text("Diciembre 2027 · fecha por confirmar");
+  await click("Semanal");
+  await page.getByText("Ir a otra fecha",{exact:true}).click();
   await click("Mes anterior");
   await text("diciembre de 2026");
   await click("Mes siguiente");
@@ -57,13 +74,25 @@ async function exercise(browser, options) {
   await fill("Minutos planificados","35");
   await click("Guardar cambios");
   await text("Intervalos");
-  await page.getByLabel("Marcar como completada").check();
+  await page.getByLabel("Marcar como completada",{exact:true}).check();
+  const openLog = ()=>page.getByText("Registrar sesión",{exact:true}).click();
   for (const minutes of [15,20]) {
+    await openLog();
     await fill("Minutos",String(minutes));
     await click("Guardar sesión");
   }
   assert.equal((await state()).logs.length,2);
-  await click("Ajustes");
+  await click("Día anterior");
+  await text("Strength A");
+  await page.getByRole("img",{name:/Goblet Squat/}).waitFor();
+  await openLog();
+  await page.getByLabel("Carga en kg",{exact:true}).first().fill("12");
+  await click("Guardar sesión");
+  const strength = (await state()).logs.at(-1);
+  assert.equal(strength.strength[0].exercise,"squat");
+  assert.equal(strength.strength[0].kg,12);
+  await click("Día siguiente");
+  await click("More");
   await fill("Nombre del viaje","Escenario de prueba");
   await fill("Inicio del viaje","2027-01-05");
   await fill("Fin del viaje","2027-01-04");
@@ -77,19 +106,37 @@ async function exercise(browser, options) {
   await click("Plan");
   await text("Viaje · Rest");
   assert.equal((await state()).overrides["2027-01-05"].minutes,35);
-  await click("Nutrición");
+  await click("Today");
+  await page.getByText("Nutrición y recuperación",{exact:true}).click();
+  await page.getByText("Registrar combustible",{exact:true}).click();
   await fill("Carbohidratos durante la sesión (g)","10");
   await click("Guardar nota");
-  await click("Descanso");
+  await page.getByText("Nutrición y recuperación",{exact:true}).click();
+  await page.getByText("Registrar recuperación",{exact:true}).click();
   await click("Guardar check-in");
-  await click("Progreso");
+  await click("Guide");
+  await text("Biblioteca de Strength");
+  await text("Viajes y NYC");
+  await click("Progress");
   await text("Historial de entrenamiento");
+  await text("Última carga: 12 kg · "+strength.strength[0].sets+" × 8 reps");
+  await text("Sin evidencia registrada");
   await page.getByRole("button",{name:"Eliminar",exact:true}).first().click();
-  assert.equal((await state()).logs.length,1);
-  await click("Ajustes");
+  assert.equal((await state()).logs.length,2);
+  await click("More");
   await fill("Horas habituales disponibles","4");
   await click("Guardar perfil");
-  await page.getByLabel("Bike tune-up").check();
+  await page.getByLabel("Revisar la bici").check();
+  await fill("Fecha límite · GFNY · inscripción","2027-01-20");
+  await click("Guardar fechas límite");
+  assert.equal((await state()).raceDeadlines["gfny-registration"],"2027-01-20");
+  const beforeRegeneration = await state();
+  await click("Regenerar el plan futuro");
+  const regenerated = await state();
+  assert.deepEqual(regenerated.logs,beforeRegeneration.logs);
+  assert.deepEqual(regenerated.overrides,beforeRegeneration.overrides);
+  assert.deepEqual(regenerated.schedule["2027-01-04"],beforeRegeneration.schedule["2027-01-04"]);
+  assert.notDeepEqual(regenerated.schedule["2027-01-11"],beforeRegeneration.schedule["2027-01-11"]);
   const exported = page.waitForEvent("download");
   await click("Exportar JSON");
   const backup = await (await exported).path();
@@ -108,7 +155,6 @@ async function exercise(browser, options) {
   assert.equal(manifest.display,"standalone");
   await context.setOffline(true);
   await page.reload();
-  await click("Plan");
   await text("Viaje · Rest");
   assert.deepEqual(await state(),snapshot);
   await context.setOffline(false);
@@ -127,13 +173,12 @@ async function exercise(browser, options) {
   },release);
   await page.goto(url,{waitUntil:"domcontentloaded"});
   await page.waitForFunction(() => navigator.serviceWorker.controller!==null);
-  await click("Plan");
   await text("Viaje · Rest");
   assert.deepEqual(await state(),snapshot);
   await page.evaluate(() => {
     Storage.prototype.setItem = () => { throw new DOMException("Test","QuotaExceededError"); };
   });
-  await page.getByLabel("Marcar como completada").uncheck();
+  await page.getByLabel("Marcar como completada",{exact:true}).uncheck();
   await text("No se pudo guardar. Exportá un backup antes de cerrar.");
   assert.deepEqual(await state(),snapshot);
   assert.deepEqual(errors,[]);
