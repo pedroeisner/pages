@@ -159,7 +159,8 @@ const Coaching = (() => {
         .map(id=>({id,...moves[id],sets})) : [];
     if (template.moves && !exercises.length) execute = "Hacé una práctica suave sin peso del primer movimiento de la biblioteca.";
     if (exercises.length) execute += " Si el tiempo se termina, dejá los ejercicios restantes para otra sesión.";
-    return {...template,key,name:template.name || session.type,exercises,parts:[
+    return {...template,key,name:template.name || session.type,exercises,
+      intervals:rounds ? {rounds,work:intervals.hard,rest:intervals.easy,remaining} : null,parts:[
       {label:"Warm-up",minutes:warm,text:template.warm},
       {label:"Main set",minutes:main,text:execute},
       {label:"Cool-down",minutes:cool,text:template.cool}
@@ -180,6 +181,12 @@ const Coaching = (() => {
       : "Cerrá con el cool-down. Si el esfuerzo fácil se sintió alto, reducí la próxima sesión o cambiála por una caminata.";
   }
 
+  const progression = [
+    "Aumentá una cosa por vez: duración, pendiente o intensidad. Dejá en fácil cualquier sesión que se sienta exigente desde el calentamiento.",
+    "Cuando retomes después de una pausa, empezá con una versión más corta y fácil. Aumentá gradualmente cuando la sesión se sienta normal y hayas recuperado bien.",
+    "Dejá al menos un día fácil entre sesiones exigentes. Si un dolor cambia cómo corrés o pedaleás, frená la sesión. Si persiste o empeora, consultá a un profesional."
+  ];
+
   const milestones = [
     {race:"GFNY",label:"Salida continua de 90 min",detail:"Primer ensayo sostenido de ritmo y equipo.",match:log=>discipline(log.type)==="ride" && log.minutes>=90},
     {race:"GFNY",label:"Combustible durante una salida larga",detail:"Una salida de 90 min o más con carbohidratos registrados el mismo día; evaluá tu tolerancia.",match:(log,nutrition)=>discipline(log.type)==="ride" && log.minutes>=90 && nutrition.some(note=>note.date===log.date && Number(note.carbs)>0)},
@@ -187,5 +194,5 @@ const Coaching = (() => {
     {race:"El Cruce",label:"Dos días consecutivos a pie",detail:"Dos sesiones de Running o Trail de 45 min o más en días seguidos.",match:(log,_,logs)=>["run","trail"].includes(discipline(log.type)) && log.minutes>=45 && logs.some(next=>next.date===plusDays(log.date,1) && ["run","trail"].includes(discipline(next.type)) && next.minutes>=45)},
     {race:"El Cruce",label:"500 m de subida registrados",detail:"Un ensayo con desnivel de Trail medido en una sola sesión.",match:log=>discipline(log.type)==="trail" && log.elevation>=500}
   ];
-  return {blocks,races,moves,sports,milestones,phase,reference,prescribe,discipline,fuel,recovery,plusDays};
+  return {blocks,races,moves,sports,milestones,progression,phase,reference,prescribe,discipline,fuel,recovery,plusDays};
 })();

@@ -4,7 +4,7 @@ A mobile-first, static training planner for two endurance events. Serve this dir
 
 ## Scope
 - Today delivers the daily prescription, step-by-step execution, contextual fueling and recovery, and completion logging.
-- Plan links annual blocks, weekly sessions and daily workouts. The checked-in schedules are public reference templates. The athlete’s materialized schedule, overrides and travel live in private storage.
+- Plan links annual blocks, weekly sessions and daily workouts. Coach Review creates a client-side PDF brief and Excel workbook from the effective saved schedule. The checked-in schedules are public reference templates. The athlete’s materialized schedule, overrides and travel live in private storage.
 - Progress uses logged evidence by discipline and describes milestones for both races.
 - Guide includes training principles, exercise illustrations, nutrition, recovery and travel alternatives.
 - More contains race administration, equipment, travel, profile, synchronization and backups.

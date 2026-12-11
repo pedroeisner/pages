@@ -525,3 +525,31 @@ summary { cursor: pointer; padding-block: 10px; font-weight: 700; font-size: .88
 @media (min-width: 1000px) {
   .guide-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }
+
+.plan-tools {
+  display: flex;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+.plan-tools .plan-levels { flex: 1 1 235px; margin: 0; }
+.review-entry { margin-block: 4px; }
+.review-entry[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.review-hint { margin-top: 8px; }
+.review-options { margin-top: 8px; border-block: 1px solid var(--line); }
+.review-options > summary { min-height: 44px; }
+.review-options[open] { padding-bottom: 10px; }
+.review-options fieldset { margin: 14px 0 8px; padding: 0; border: 0; }
+.review-options legend { font-weight: 750; }
+.review-options fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 0;
+}
+.review-options input[type="checkbox"] { flex: 0 0 19px; }
+.review-options input[type="date"] { max-width: 230px; }
+.review-status { margin-top: 6px; color: var(--muted); font-size: .82rem; }
+.review-status:empty { display: none; }

@@ -31,6 +31,12 @@ The app merges edits to different records and asks which version to keep when th
 
 The coach UI opens saved schedules as-is. **More → Regenerar el plan futuro** applies the public reference schedule from tomorrow, retaining past sessions, workout history, and all custom overrides. The expanded record format is additive. Workouts can use `elevation_m` and `strength_sets` after `archived`, and Settings can use `race_deadlines` after `last_backup_at`. Older workbooks and backup files load with these fields empty. The first applicable cloud write adds missing headers without renaming or moving existing columns. Keep future private session details and travel in the linked workbook or offline app storage.
 
+## Coach Review exports
+
+From **Plan → Coach Review**, pick **Generar PDF** for a six-page A4 brief or **Generar Excel** for the dated plan, weekly volume, and review context. **Fecha y privacidad** controls optional profile details, experience, exact travel information, and recorded metrics. The effective scheduled workouts and their completion statuses remain in both exports. The same saved prescription produces the same plan version regardless of review date or privacy selections.
+
+The app assembles both files locally, including when its offline app shell is available. A compatible device can open its share sheet. Other browsers download the file. The files contain the effective plan, so dated changes can identify when travel affected the schedule. Review exports before sharing and keep copies outside the public repository.
+
 ## Daily independent backups
 
 1. Create a dedicated private Amazon S3 bucket with **Block Public Access**, **Versioning** and **Object Lock** enabled. Use a bucket name without dots. Configure default compliance retention of at least 95 days. For lifecycle expiry, allow at least 100 days for both current and noncurrent versions. Give the backup writer a bucket-prefix-scoped IAM identity with `s3:PutObject`, `s3:PutObjectRetention`, and `s3:GetObjectVersion` for `endurance/*`. Keep delete and public-sharing permissions out of that role. Keep a separate private recovery identity with list-version and read-version permissions.
