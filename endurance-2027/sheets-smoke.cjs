@@ -7,7 +7,7 @@ const {chromium,devices} = require("playwright");
 const sheetId = "synthetic-workbook";
 const clientId = "synthetic.apps.googleusercontent.com";
 const types = new Map([[".html","text/html"],[".js","text/javascript"],[".css","text/css"],
-  [".webmanifest","application/manifest+json"],[".png","image/png"]]);
+  [".webmanifest","application/manifest+json"],[".png","image/png"],[".webp","image/webp"]]);
 let workbook;
 let dropInsertResponse = false;
 let dropped = 0;
@@ -97,7 +97,7 @@ const server = createServer(async (request,response)=>{
     }
     const name = url.pathname.split("/").at(-1) || "index.html";
     const type = types.get(name.slice(name.lastIndexOf(".")));
-    const files = ["index.html","app.css","app.js","cloud-config.js","sheets.js","sync.js","manifest.webmanifest","icon-192.png","icon-512.png","sw.js"];
+    const files = ["index.html","app.css","app.js","cloud-config.js","sheets.js","sync.js","manifest.webmanifest","icon-192.png","icon-512.png","training-hero.webp","sw.js"];
     if (!type || !files.includes(name)) return response.writeHead(404).end();
     let body = await readFile(join(__dirname,name));
     if (name==="cloud-config.js") {
@@ -158,7 +158,7 @@ const server = createServer(async (request,response)=>{
     await click(page,"Sincronizar ahora");
     await status(page,"Sincronizado");
     await click(page,"Progreso");
-    await page.getByText(/31 min/).waitFor();
+    await page.getByText(/31 min/).last().waitFor();
 
     // Concurrent edits to the same field require selection. Other remote fields survive.
     await context.setOffline(true);
@@ -182,7 +182,7 @@ const server = createServer(async (request,response)=>{
     await click(replacement.page,"Conectar con Google");
     await status(replacement.page,"Sincronizado");
     await click(replacement.page,"Progreso");
-    await replacement.page.getByText(/31 min/).waitFor();
+    await replacement.page.getByText(/31 min/).last().waitFor();
     await replacement.page.evaluate(()=>localStorage.clear());
     await replacement.page.reload();
     await replacement.page.getByLabel("ID de la hoja (vacío para crear una)").fill(sheetId);
@@ -203,7 +203,7 @@ const server = createServer(async (request,response)=>{
     });
     await status(restored.page,"Sincronizado");
     await click(restored.page,"Progreso");
-    await restored.page.getByText(/31 min/).waitFor();
+    await restored.page.getByText(/31 min/).last().waitFor();
     assert.equal(tab("Workouts").rows.length,2);
     await click(restored.page,"Ajustes");
     await click(restored.page,"Regenerar el plan futuro");
