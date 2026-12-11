@@ -101,7 +101,7 @@ const server = createServer(async (request,response)=>{
     }
     const name = url.pathname.split("/").at(-1) || "index.html";
     const type = types.get(name.slice(name.lastIndexOf(".")));
-    const files = ["index.html","app.css","app.js","cloud-config.js","sheets.js","sync.js","manifest.webmanifest","icon-192.png","icon-512.png","coaching.js","sw.js"];
+    const files = ["index.html","app.css","app.js","cloud-config.js","sheets.js","sync.js","manifest.webmanifest","icon-192.png","icon-512.png","coaching.js","review-formats.js","coach-review.js","sw.js"];
     if (!type || !files.includes(name)) return response.writeHead(404).end();
     let body = await readFile(join(__dirname,name));
     if (name==="cloud-config.js") {

@@ -2,8 +2,8 @@
 
 const scope = self.registration.scope;
 const prefix = "endurance-2027:" + scope + ":";
-const cacheName = prefix + "4.0.1";
-const shell = ["index.html","app.css","app.js","cloud-config.js","sheets.js","sync.js","manifest.webmanifest","icon-192.png","icon-512.png","coaching.js"];
+const cacheName = prefix + "4.1.0";
+const shell = ["index.html","app.css","app.js","cloud-config.js","sheets.js","sync.js","manifest.webmanifest","icon-192.png","icon-512.png","coaching.js","review-formats.js","coach-review.js"];
 const urls = new Set(shell.map(path => new URL(path, scope).href));
 const index = new URL("index.html", scope).href;
 

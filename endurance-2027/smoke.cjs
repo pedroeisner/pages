@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { createServer } = require("node:http");
-const { readFile } = require("node:fs/promises");
+const { readFile, writeFile } = require("node:fs/promises");
 const { join } = require("node:path");
 const { chromium, devices } = require("playwright");
 
@@ -8,7 +8,8 @@ const types = {
   "index.html":"text/html", "app.css":"text/css", "app.js":"text/javascript",
   "cloud-config.js":"text/javascript", "sheets.js":"text/javascript", "sync.js":"text/javascript",
   "sw.js":"text/javascript", "manifest.webmanifest":"application/manifest+json",
-  "icon-192.png":"image/png", "icon-512.png":"image/png", "coaching.js":"text/javascript"
+  "icon-192.png":"image/png", "icon-512.png":"image/png", "coaching.js":"text/javascript",
+  "review-formats.js":"text/javascript", "coach-review.js":"text/javascript"
 };
 let release = 1;
 const server = createServer(async (request,response) => {
@@ -179,6 +180,7 @@ async function exercise(browser, options) {
   await page.reload();
   await text("Viaje · Rest");
   assert.deepEqual(await state(),snapshot);
+  await exerciseCoachReview(page,context,state,snapshot,key);
   await context.setOffline(false);
   release++;
   await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
@@ -205,6 +207,73 @@ async function exercise(browser, options) {
   assert.deepEqual(await state(),snapshot);
   assert.deepEqual(errors,[]);
   await context.close();
+}
+
+async function exerciseCoachReview(page,context,state,snapshot,key) {
+  const fixture = structuredClone(snapshot);
+  fixture.profile.name = "Synthetic athlete";
+  fixture.profile.age = "41";
+  fixture.profile.base = "Synthetic city";
+  fixture.profile.run = "Synthetic experience notes";
+  fixture.trips[0].label = "Synthetic travel label";
+  fixture.overrides["2027-01-12"] = {type:"Hill Ride",minutes:60,travel:true};
+  fixture.overrides["2027-01-13"] = {type:"=1+1",minutes:37,travel:false};
+  fixture.logs.push({id:"synthetic-ride",date:"2027-01-04",type:"Long Ride",minutes:93,rpe:3,distance:21,archived:false});
+  await page.evaluate(([name,fixture])=>localStorage.setItem(name,JSON.stringify(fixture)),[key,fixture]);
+  await context.addInitScript(()=>Object.defineProperty(navigator,"canShare",{configurable:true,value:()=>false}));
+  await page.reload();
+  assert.equal(await page.evaluate(()=>navigator.onLine),false);
+  await page.getByRole("button",{name:"Plan",exact:true}).click();
+  await page.getByRole("button",{name:"Coach Review",exact:true}).click();
+  assert.equal(await page.getByRole("heading",{name:"Coach Review"}).count(),1);
+  async function download(label) {
+    const pending = page.waitForEvent("download");
+    await page.getByRole("button",{name:label,exact:true}).click();
+    const file = await pending;
+    return {name:file.suggestedFilename(),content:await readFile(await file.path())};
+  }
+  const defaultPdf = await download("Generar PDF");
+  const defaultExcel = await download("Generar Excel");
+  assert.match(defaultPdf.name,/^endurance-coach-review-2027-01-05-E27-[0-9A-F]{16}\.pdf$/);
+  assert.equal(defaultPdf.content.toString("ascii").match(/\/Type \/Page\b/g).length,6);
+  assert.ok(defaultPdf.content.includes(Buffer.from("%PDF-1.4")));
+  for (const file of [defaultPdf,defaultExcel]) {
+    assert.ok(!file.content.includes(Buffer.from("Synthetic athlete")));
+    assert.ok(!file.content.includes(Buffer.from("Synthetic city")));
+    assert.ok(!file.content.includes(Buffer.from("Synthetic experience notes")));
+    assert.ok(!file.content.includes(Buffer.from("Synthetic travel label")));
+  }
+  assert.ok(!defaultExcel.content.includes(Buffer.from("Minutos registrados ese")));
+  await page.getByText("Fecha y privacidad",{exact:true}).click();
+  for (const option of ["Nombre","Fechas exactas y nombres de viajes","Minutos registrados y evidencia de hitos"]) {
+    await page.getByLabel(option,{exact:true}).check();
+  }
+  const privatePdf = await download("Generar PDF");
+  const privateExcel = await download("Generar Excel");
+  assert.equal(privatePdf.name,defaultPdf.name);
+  assert.equal(privateExcel.name,defaultExcel.name);
+  assert.ok(privatePdf.content.includes(Buffer.from("Synthetic athlete")));
+  assert.ok(privateExcel.content.includes(Buffer.from('t="inlineStr"')));
+  assert.ok(privateExcel.content.includes(Buffer.from("Synthetic travel label")));
+  assert.ok(privateExcel.content.includes(Buffer.from("Aplicada")));
+  assert.ok(privateExcel.content.includes(Buffer.from("=1+1")));
+  assert.ok(privateExcel.content.includes(Buffer.from("Sin plantilla identificable")));
+  assert.deepEqual(await state(),fixture);
+
+  // Exercise the mobile share-sheet path with an in-page stub, without contacting a share target.
+  await page.evaluate(()=>{
+    Object.defineProperty(navigator,"canShare",{configurable:true,value:()=>true});
+    Object.defineProperty(navigator,"share",{configurable:true,value:async ({files})=>{
+      window.sharedReview = {name:files[0].name, type:files[0].type};
+    }});
+  });
+  await page.getByRole("button",{name:"Generar PDF",exact:true}).click();
+  assert.deepEqual(await page.evaluate(()=>window.sharedReview),{name:privatePdf.name,type:"application/pdf"});
+  if (process.env.ENDURANCE_REVIEW_ARTIFACTS) {
+    await writeFile(join(process.env.ENDURANCE_REVIEW_ARTIFACTS,"coach-review.pdf"),privatePdf.content);
+    await writeFile(join(process.env.ENDURANCE_REVIEW_ARTIFACTS,"coach-review.xlsx"),privateExcel.content);
+  }
+  await page.evaluate(([name,value])=>localStorage.setItem(name,JSON.stringify(value)),[key,snapshot]);
 }
 
 (async () => {

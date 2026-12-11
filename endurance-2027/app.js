@@ -4,6 +4,7 @@ const KEY="endurance-2027:v1", START="2026-12-14";
 const defaults=()=>({version:3,schedule:{},overrides:{},profile:{name:"",age:"",base:"",hours:"7",goal:"finish",run:"",bike:""},trips:[],logs:[],checks:{},recovery:[],nutrition:[],gear:{},notes:"",raceDeadlines:{}});
 let data=defaults(), storageOK=true, initialReadFailed=false, tab="Home", week=weekFor(today()), selected=today(), month=today().slice(0,7);
 let planMode="weekly", progressWeek=weekFor(today());
+const reviewOptions = {date:today(),name:false,age:false,base:false,context:true,experience:false,travel:false,actual:false};
 function record(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -559,13 +560,93 @@ function training(app) {
     button.setAttribute("aria-pressed",String(planMode===mode));
     levels.append(button);
   }
-  app.append(levels);
+  const review = btn("Coach Review",()=>{
+    planMode = "review";
+    render();
+    document.getElementById("review-heading").focus({preventScroll:true});
+  },"review-entry");
+  review.setAttribute("aria-pressed",String(planMode==="review"));
+  app.append(add(el("div",null,"plan-tools"),levels,review));
   const panel = el("div",null,"plan-panel");
   if (planMode==="annual") annualPlan(panel);
   else if (planMode==="weekly") weeklyPlan(panel);
+  else if (planMode==="review") coachReviewPanel(panel);
   else dailyPlan(panel);
   app.append(panel);
 }
+function coachReviewPanel(parent) {
+  const section = card("Coach Review");
+  section.classList.add("review-card");
+  section.firstChild.id = "review-heading";
+  section.firstChild.tabIndex = -1;
+  const days = new Set([...Object.keys(data.schedule),...Object.keys(data.overrides)]).size;
+  section.append(el("p",days
+    ? "Exportá el plan que ves en la app. Podés compartir un resumen de 6 páginas o las "+days+" sesiones y días de descanso del calendario."
+    : "No hay sesiones guardadas para exportar.","muted"));
+  const controls = disclosure("Fecha y privacidad","review-options");
+  const date = field(controls,"Fecha de revisión","review-date",reviewOptions.date,"date");
+  date.required = true;
+  date.max = today();
+  date.onchange = ()=>{reviewOptions.date = date.value;};
+  const options = el("fieldset");
+  options.append(el("legend","Información para compartir"));
+  for (const [key,label] of [
+    ["name","Nombre"],
+    ["age","Edad"],
+    ["base","Ciudad base"],
+    ["context","Objetivo y disponibilidad"],
+    ["experience","Experiencia declarada"],
+    ["travel","Fechas exactas y nombres de viajes"],
+    ["actual","Minutos registrados y evidencia de hitos"]
+  ]) {
+    const check = field(options,label,key,"on","checkbox");
+    check.checked = reviewOptions[key];
+    check.onchange = ()=>{reviewOptions[key] = check.checked;};
+  }
+  controls.append(options,el("p","Los archivos incluyen el estado diario. Las adaptaciones del plan pueden indicar los días de viaje. Revisá el contenido antes de compartirlo.","caption"));
+  section.append(el("p","Incluye el plan y el estado diario. Podés elegir qué datos personales agregar.","caption review-hint"));
+  const actions = el("div",null,"actions");
+  const status = el("p",null,"review-status");
+  status.setAttribute("role","status");
+  for (const [format,label] of [["pdf","Generar PDF"],["xlsx","Generar Excel"]]) {
+    const button = btn(label,async ()=>{
+      if (!date.checkValidity()) {
+        controls.open = true;
+        date.reportValidity();
+        return;
+      }
+      try {
+        const report = CoachReview.collect(data,session,{...reviewOptions,date:date.value});
+        const file = CoachReview.createFile(report,format);
+        if (navigator.canShare?.({files:[file]})) {
+          try {
+            await navigator.share({files:[file]});
+            status.textContent = "Archivo generado.";
+            return;
+          } catch (error) {
+            if (error.name==="AbortError") return;
+          }
+        }
+        const link = el("a");
+        link.href = URL.createObjectURL(file);
+        link.download = file.name;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+        status.textContent = "Archivo listo para compartir.";
+      } catch (error) {
+        status.textContent = "No se pudo generar el archivo. Volvé a intentar.";
+        console.error("Coach Review could not generate the file",error.name);
+      }
+    },format==="pdf"?"primary":null);
+    button.disabled = !days;
+    actions.append(button);
+  }
+  section.append(controls,actions,status);
+  parent.append(section);
+}
+
 function changeWeek(offset) {
   setSelectedDate(dateAt((week+offset)*7));
   render();
@@ -737,7 +818,7 @@ function guide(app) {
     : "Para llegar y terminar bien, priorizá repetir semanas sostenibles. Una sesión omitida no se recupera duplicando la siguiente.";
   if (Number(data.profile.hours)>0) principles.append(el("p","Disponibilidad declarada: "+data.profile.hours+" h/semana. Si la semana no cabe, acortá antes de sumar intensidad.","coach-label"));
   principles.append(el("p",goal),el("p","RPE es esfuerzo percibido de 1 a 10. RPE 3–4 permite hablar en frases completas. A RPE 5–6 la respiración es más profunda y las frases se acortan."),
-    el("p","Aumentá una cosa por vez: duración, pendiente o intensidad. Dejá en fácil cualquier sesión que se sienta exigente desde el calentamiento."));
+    el("p",Coaching.progression[0]));
   const library = card("Biblioteca de Strength");
   const grid = el("div",null,"exercise-grid guide-grid");
   Object.entries(Coaching.moves).forEach(([id,exercise])=>grid.append(exerciseCard({id,...exercise})));
@@ -749,8 +830,7 @@ function guide(app) {
     nutrition.append(add(disclosure(label,"guide-topic"),el("p",note.text)));
   }
   const recovery = card("Recuperación y prevención");
-  recovery.append(el("p","Dejá al menos un día fácil entre sesiones exigentes. Si un dolor cambia cómo corrés o pedaleás, frená la sesión. Si persiste o empeora, consultá a un profesional."),
-    el("p","Cuando retomes después de una pausa, empezá con una versión más corta y fácil. Aumentá gradualmente cuando la sesión se sienta normal y hayas recuperado bien."));
+  recovery.append(el("p",Coaching.progression[2]),el("p",Coaching.progression[1]));
   const travel = card("Viajes y NYC");
   travel.append(add(disclosure("Cycling","guide-topic"),el("p","Usá una bici fija si no conocés las calles o el tránsito no permite entrenar con calma. En NYC, elegí un tramo seguro y poco concurrido de la Hudson River Greenway o usá un rodillo.")),
     add(disclosure("Running y Trail","guide-topic"),el("p","Central Park sirve para tiempo de pie y pendientes suaves. La cinta inclinada replica una subida sostenida; una bajada técnica requiere terreno y luz adecuados.")),
