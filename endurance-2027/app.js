@@ -175,22 +175,100 @@ function session(date) {
 function plan(w) {
   return Array.from({length:7},(_,index)=>session(dateAt(w*7+index)));
 }
-function metric(label,value){return add(el("div",null,"card"),el("small",label),el("div",value,"metric"))}
-function open(name){tab=name;render();window.scrollTo(0,0);document.querySelector("#nav [aria-current=page]")?.focus({preventScroll:true})}
-const sections=[
-  ["Home","Hoy","◉"],["Training","Plan","▦"],["Fuel","Nutrición","◇"],
-  ["Recovery","Descanso","☾"],["Progress","Progreso","↗"],["Admin","Ajustes","⚙"]
-];
-function render(){const nav=document.getElementById("nav");nav.replaceChildren(...sections.map(([name,label,icon])=>{
-  const button=btn(label,()=>open(name),tab===name?"active":"");
-  const symbol=el("span",icon,"nav-icon");
-  symbol.setAttribute("aria-hidden","true");
-  button.prepend(symbol);
-  if(tab===name)button.setAttribute("aria-current","page");
+const iconPaths = {
+  Home:"M2 12h5l3-7 4 14 3-7h5",
+  Training:"M7 3v4m10-4v4M4 10h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z",
+  Fuel:"M12 2c3 4 6 8 6 12a6 6 0 0 1-12 0c0-4 3-8 6-12Z",
+  Recovery:"M20 15.8A8.4 8.4 0 0 1 8.2 4a8.6 8.6 0 1 0 11.8 11.8Z",
+  Progress:"M5 20v-5m7 5V9m7 11V4",
+  Admin:"M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9M9 4v4m5 2v4m-7 2v4",
+  Add:"M12 5v14M5 12h14",
+  Next:"m9 6 6 6-6 6",
+  Previous:"m15 6-6 6 6 6",
+  Check:"m5 12 4 4L19 6",
+  Clock:"M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
+};
+function icon(name) {
+  const namespace = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(namespace,"svg");
+  svg.setAttribute("viewBox","0 0 24 24");
+  svg.setAttribute("aria-hidden","true");
+  svg.setAttribute("class","icon");
+  const path = document.createElementNS(namespace,"path");
+  path.setAttribute("d",iconPaths[name]);
+  svg.append(path);
+  return svg;
+}
+function iconButton(label,name,action,cls) {
+  const button = btn(label,action,cls);
+  button.prepend(icon(name));
   return button;
-}));const app=document.getElementById("app");app.replaceChildren();
-  if(cloudConfigured && !cloud?.status().hasData){app.append(accountCard());updateSyncStatus();return;}
-  if(!storageOK)app.append(el("p","El almacenamiento local no está disponible. Exportá antes de salir.","warn"));({Home:home,Training:training,Fuel:fuel,Recovery:recovery,Progress:progress,Admin:admin}[tab])(app);updateSyncStatus()}
+}
+function metric(label,value) {
+  return add(el("div",null,"card metric-card"),el("span",label,"caption"),el("div",value,"metric"));
+}
+function open(name) {
+  const changed = tab !== name;
+  tab = name;
+  render();
+  window.scrollTo(0,0);
+  document.querySelector("#nav [aria-current=page]")?.focus({preventScroll:true});
+  if (changed && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    document.getElementById("app").animate(
+      [{opacity:.6,transform:"translateY(5px)"},{opacity:1,transform:"translateY(0)"}],
+      {duration:180,easing:"ease-out"}
+    );
+  }
+}
+const sections=[
+  ["Home","Hoy"],["Training","Plan"],["Fuel","Nutrición"],
+  ["Recovery","Descanso"],["Progress","Progreso"],["Admin","Ajustes"]
+];
+function render() {
+  const nav = document.getElementById("nav");
+  nav.replaceChildren(...sections.map(([name,label])=>{
+    const button = iconButton(label,name,()=>open(name));
+    if(tab===name) button.setAttribute("aria-current","page");
+    return button;
+  }));
+  const app = document.getElementById("app");
+  app.replaceChildren();
+  if(cloudConfigured && !cloud?.status().hasData) {
+    app.append(accountCard());
+    updateSyncStatus();
+    return;
+  }
+  if(!storageOK) app.append(el("p","El almacenamiento local no está disponible. Exportá antes de salir.","warn"));
+  const views = {Home:home,Training:training,Fuel:fuel,Recovery:recovery,Progress:progress,Admin:admin};
+  views[tab](app);
+  updateSyncStatus();
+}
+function viewHeading(title,context) {
+  const heading = el("div",null,"view-heading");
+  if (context) heading.append(el("p",context,"caption"));
+  heading.append(el("h2",title));
+  return heading;
+}
+const activityLabels = {
+  "Strength A":"Fuerza A","Strength B":"Fuerza B","Strength":"Fuerza",
+  "Bodyweight strength":"Fuerza sin equipo","Easy ride":"Ciclismo suave",
+  "Easy run / walk":"Trote o caminata suave","Run / walk":"Trote o caminata",
+  "Long ride":"Salida larga en bici","Long hike / trail":"Salida larga de trail",
+  "Trail / hike":"Trail o senderismo","Hike / walk":"Senderismo o caminata",
+  "Rest":"Descanso","Walk":"Caminata","GFNY — race day":"GFNY · día de carrera","Other":"Otra actividad"
+};
+const phaseLabels = {
+  "Base / adaptation":"Base y adaptación","Base building":"Construcción de base",
+  "Bike base":"Base de ciclismo","Bike build":"Construcción de ciclismo",
+  "GFNY preparation":"Preparación para GFNY","Taper / race":"Puesta a punto y carrera",
+  "Recovery":"Recuperación","Run base":"Base de running","Run build":"Construcción de running",
+  "Trail build":"Construcción de trail","Trail specific":"Preparación específica de trail",
+  "Stage race preparation":"Preparación para carrera por etapas",
+  "Taper / provisional race":"Puesta a punto y carrera provisional"
+};
+function activityName(value) {
+  return Object.hasOwn(activityLabels,value) ? activityLabels[value] : value;
+}
 function dateLabel(date, options={dateStyle:"full"}) {
   return new Intl.DateTimeFormat("es",{...options,timeZone:"UTC"}).format(new Date(date+"T12:00:00Z"));
 }
@@ -199,28 +277,75 @@ function showDay(date, log=false) {
   month=date.slice(0,7);
   week=weekFor(date);
   open("Training");
-  if (log) document.querySelector("#workout-date").focus();
+  if (log) {
+    const form = document.querySelector("#workout-log");
+    form.scrollIntoView({block:"start"});
+    form.querySelector("h2").focus({preventScroll:true});
+  }
 }
 function duration(minutes) {
   return minutes ? minutes+" min" : "Sin duración prevista";
 }
+function trainingLoad(planned, actual) {
+  const total = el("div",null,"load-totals");
+  for (const [value,label] of [[actual,"Registrados"],[planned,"Planificados"]]) {
+    total.append(add(el("div"),el("strong",value),el("span"," min"),el("small",label)));
+  }
+  const gauge = el("progress",null,"load-track");
+  gauge.max = Math.max(planned,actual,1);
+  gauge.value = actual;
+  gauge.setAttribute("aria-label",actual+" minutos registrados de "+planned+" planificados");
+  return add(el("div",null,"training-load"),total,gauge);
+}
 function home(app) {
-  const date=today(), sessionToday=session(date), p=phase(date);
-  const c=el("section",null,"card hero");
-  c.append(el("small",dateLabel(date)),el("h2",sessionToday.type),el("p",duration(sessionToday.minutes)),
-    btn("Registrar sesión",()=>showDay(date,true)),btn("Ver calendario",()=>showDay(date)));
-  if(sessionToday.trip)c.append(el("p","Disponibilidad de viaje: "+sessionToday.trip.availability));
-  app.append(c);
-  const w=plan(weekFor(date));
-  const actual=activeLogs().filter(log=>weekFor(log.date)===weekFor(date));
-  app.append(add(el("div",null,"grid"),
-    metric("Plan esta semana",w.reduce((sum,s)=>sum+s.minutes,0)+" min"),
-    metric("Registrado esta semana",actual.reduce((sum,s)=>sum+s.minutes,0)+" min")));
-  const season=card("Temporada");
-  season.append(el("strong",p[1]),el("p","GFNY · 16 mayo 2027"),el("p","El Cruce · diciembre, fecha provisional."));
-  const roadmap=add(el("details"),el("summary","Ver fases del plan"));
-  phases.forEach(p=>roadmap.append(add(el("div",null,"session"),el("strong",p[0]+" · "+p[1]),el("small",p[2]+" h/semana orientativas"))));
-  app.append(add(season,roadmap));
+  const date = today(), next = session(date);
+  const days = plan(weekFor(date));
+  const logs = activeLogs();
+  const logged = new Set(logs.map(log=>log.date));
+  const planned = days.reduce((sum,day)=>sum+day.minutes,0);
+  const actual = logs.filter(log=>weekFor(log.date)===weekFor(date)).reduce((sum,log)=>sum+log.minutes,0);
+  const hero = el("section",null,"card hero");
+  const heroBody = el("div",null,"hero-body");
+  const beforeSeason = date < START;
+  const title = beforeSeason ? "Tu temporada empieza pronto" : activityName(next.type);
+  const detail = beforeSeason ? "El plan empieza el "+dateLabel(START,{day:"numeric",month:"long"}) : duration(next.minutes);
+  heroBody.append(el("p",beforeSeason?"Inicio del plan":"Sesión de hoy","caption"),el("h2",title));
+  heroBody.append(add(el("p",null,"hero-detail"),icon("Clock"),el("span",detail)));
+  if(next.trip) heroBody.append(el("p","Viaje · "+next.trip.availability,"hero-trip"));
+  heroBody.append(add(el("div",null,"hero-actions"),
+    iconButton("Registrar sesión","Add",()=>showDay(date,true),"primary"),
+    btn("Ver calendario",()=>showDay(date),"hero-secondary")));
+  hero.append(heroBody);
+
+  const load = card("Esta semana");
+  load.classList.add("week-card");
+  load.append(trainingLoad(planned,actual));
+  const strip = el("div",null,"week-strip");
+  days.forEach((day,index)=>{
+    const state = logged.has(day.date) || data.checks[day.date] ? "done" : day.minutes ? "planned" : "rest";
+    const item = btn("",()=>showDay(day.date),"week-day "+state);
+    item.append(el("span",["L","M","X","J","V","S","D"][index]),el("strong",Number(day.date.slice(-2))));
+    item.setAttribute("aria-label",dateLabel(day.date)+" · "+activityName(day.type)+(state==="done"?" · Completada":""));
+    if (day.date===date) item.setAttribute("aria-current","date");
+    strip.append(item);
+  });
+  load.append(strip);
+
+  const season = card("Temporada");
+  season.classList.add("season-card");
+  const races = el("div",null,"race-list");
+  races.append(race("MAY","16","GFNY","Ciclismo"),race("DIC","—","El Cruce","Trail · fecha provisional"));
+  season.append(races,el("p","Fase actual · "+phaseLabels[phase(date)[1]],"caption current-phase"));
+  const roadmap = add(el("details",null,"roadmap"),el("summary","Ver fases del plan"));
+  phases.forEach(([start,name,hours])=>roadmap.append(add(el("div",null,"session"),
+    el("strong",phaseLabels[name]??name),el("small",dateLabel(start,{day:"numeric",month:"long",year:"numeric"})+" · "+hours+" h/semana orientativas"))));
+  season.append(roadmap);
+  app.append(viewHeading("Hoy",dateLabel(date)),add(el("div",null,"dashboard-grid"),hero,load,season));
+}
+function race(month,day,title,type) {
+  return add(el("div",null,"race"),
+    add(el("div",null,"race-date"),el("span",month),el("strong",day)),
+    add(el("div"),el("strong",title),el("small",type)));
 }
 function moveMonth(offset) {
   const date=new Date(month+"-01T12:00:00Z");
@@ -232,37 +357,57 @@ function moveMonth(offset) {
   document.querySelector(offset<0?"#prev-month":"#next-month").focus();
 }
 function calendar() {
-  const c=card("Calendario");
-  const start=month+"-01", first=new Date(start+"T12:00:00Z");
-  const previous=btn("‹",()=>moveMonth(-1));
-  previous.id="prev-month";
+  const c = card("Calendario");
+  c.classList.add("calendar-card");
+  const headings = c.firstChild;
+  const start = month+"-01", first = new Date(start+"T12:00:00Z");
+  const previous = iconButton("","Previous",()=>moveMonth(-1),"icon-button");
+  previous.id = "prev-month";
   previous.setAttribute("aria-label","Mes anterior");
-  const next=btn("›",()=>moveMonth(1));
-  next.id="next-month";
+  const next = iconButton("","Next",()=>moveMonth(1),"icon-button");
+  next.id = "next-month";
   next.setAttribute("aria-label","Mes siguiente");
-  c.append(add(el("div",null,"row"),previous,el("strong",dateLabel(start,{month:"long",year:"numeric"})),next));
-  const grid=el("div",null,"calendar");
-  ["L","M","X","J","V","S","D"].forEach(day=>grid.append(el("small",day)));
-  const offset=(first.getUTCDay()+6)%7;
-  for(let i=0;i<offset;i++)grid.append(el("span"));
-  for(let i=0;i<31;i++){
-    const date=new Date(first.getTime()+i*DAY).toISOString().slice(0,10);
-    if(!date.startsWith(month))break;
-    const s=session(date), logged=activeLogs().some(log=>log.date===date);
-    const button=btn(i+1,()=>{
-      selected=date;
-      week=weekFor(date);
-      render();
-      document.getElementById("day-"+date).focus();
-    },(date===selected?"active ":"")+(date===today()?"today":""));
-    button.id="day-"+date;
+  const label = el("strong",dateLabel(start,{month:"long",year:"numeric"}));
+  label.setAttribute("aria-live","polite");
+  const toolbar = add(el("div",null,"calendar-toolbar"),label,add(el("div",null,"calendar-arrows"),previous,next));
+  const grid = el("div",null,"calendar");
+  ["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"].forEach(day=>grid.append(el("small",day)));
+  const logs = new Set(activeLogs().map(log=>log.date));
+  const offset = (first.getUTCDay()+6)%7;
+  for(let i=0;i<offset;i++) grid.append(el("span"));
+  for(let i=0;i<31;i++) {
+    const date = new Date(first.getTime()+i*DAY).toISOString().slice(0,10);
+    if(!date.startsWith(month)) break;
+    const s = session(date), logged = logs.has(date), completed = !!data.checks[date];
+    const state = logged || completed ? "done" : s.trip ? "travel" : s.minutes || s.type!=="Rest" ? "planned" : "rest";
+    const button = btn(i+1,()=>selectCalendarDay(date),"calendar-day "+state);
+    button.id = "day-"+date;
     button.setAttribute("aria-pressed",String(date===selected));
-    button.setAttribute("aria-label",dateLabel(date)+" · "+s.type+(s.trip?" · Viaje":"")+(logged?" · Registrado":""));
-    if(s.minutes || s.trip || logged || s.type!=="Rest")button.append(el("span",null,"dot"));
+    if(date===today()) button.setAttribute("aria-current","date");
+    button.setAttribute("aria-label",dateLabel(date)+" · "+activityName(s.type)
+      +(s.trip?" · Viaje":"")+(logged?" · Registrado":completed?" · Completada":""));
+    if (state!=="rest") button.append(el("span",null,"dot"));
     grid.append(button);
   }
-  c.append(grid,btn("Volver a hoy",()=>showDay(today())));
+  const legends = el("div",null,"calendar-legend");
+  for (const [state,label] of [["planned","Plan"],["done","Hecho"],["travel","Viaje"]]) {
+    legends.append(add(el("span",null,state),el("i",null,"dot"),document.createTextNode(label)));
+  }
+  c.replaceChildren(add(el("div",null,"card-heading"),headings,btn("Volver a hoy",()=>showDay(today()),"quiet")),
+    toolbar,grid,legends);
   return c;
+}
+function selectCalendarDay(date,reveal=false) {
+  selected = date;
+  month = date.slice(0,7);
+  week = weekFor(date);
+  render();
+  if (reveal) {
+    document.querySelector(".selected-session").scrollIntoView({block:"start"});
+    document.querySelector(".selected-session h2").focus({preventScroll:true});
+  } else {
+    document.getElementById("day-"+date).focus({preventScroll:true});
+  }
 }
 function editSession(s) {
   const editor=add(el("details"),el("summary","Editar sesión del plan"));
@@ -284,44 +429,104 @@ function editSession(s) {
   return editor;
 }
 function training(app) {
-  app.append(calendar());
-  const s=session(selected), daily=card(dateLabel(selected));
-  daily.append(el("strong",s.type),el("p",duration(s.minutes)));
-  if(s.trip)daily.append(el("p","Viaje · "+s.trip.availability,"warn"));
-  const check=add(el("label"),el("input"),document.createTextNode(" Marcar como completada"));
-  check.firstChild.type="checkbox";
-  check.firstChild.checked=!!data.checks[s.date];
-  check.firstChild.onchange=()=>{data.checks[s.date]=check.firstChild.checked;save()};
+  app.append(viewHeading("Plan de entrenamiento"));
+  const layout = el("div",null,"training-grid");
+  const s = session(selected);
+  const daily = el("section",null,"card selected-session");
+  daily.append(el("p",dateLabel(selected),"caption"),el("h2",activityName(s.type)));
+  daily.querySelector("h2").tabIndex = -1;
+  daily.append(add(el("p",null,"session-duration"),icon("Clock"),el("span",duration(s.minutes))));
+  if(s.trip) daily.append(el("p","Viaje · "+s.trip.availability,"warn"));
+  const check = add(el("label",null,"completion"),el("input"),document.createTextNode("Marcar como completada"));
+  check.firstChild.type = "checkbox";
+  check.firstChild.checked = !!data.checks[s.date];
+  check.firstChild.onchange = ()=>{
+    data.checks[s.date] = check.firstChild.checked;
+    save();
+    const calendarCard = document.querySelector(".calendar-card");
+    calendarCard.replaceWith(calendar());
+  };
   daily.append(check,editSession(s));
-  const dailyLogs=activeLogs().filter(log=>log.date===s.date);
-  dailyLogs.forEach(log=>daily.append(el("p",log.type+" · "+duration(log.minutes),"session")));
-  app.append(daily);
-  const w=plan(week), weekly=card("Semana del "+dateLabel(w[0].date,{day:"numeric",month:"short"}));
-  const planned=w.reduce((sum,item)=>sum+item.minutes,0);
-  const actual=activeLogs().filter(log=>weekFor(log.date)===week).reduce((sum,log)=>sum+log.minutes,0);
-  weekly.append(el("p",planned+" min planificados · "+actual+" min registrados","muted"));
-  w.forEach(item=>weekly.append(add(el("div",null,"session"),btn(item.day,()=>{
-    selected=item.date;month=item.date.slice(0,7);render();document.getElementById("day-"+selected).focus();
-  }),el("p",item.type+" · "+duration(item.minutes)+(item.trip?" · Viaje":"")+(data.checks[item.date]?" · Completada":"")))));
-  app.append(weekly);
+  const dailyLogs = activeLogs().filter(log=>log.date===s.date);
+  if (dailyLogs.length) {
+    const list = add(el("div",null,"day-logs"),el("h3","Registrado"));
+    dailyLogs.forEach(log=>list.append(add(el("p"),icon("Check"),el("span",activityName(log.type)+" · "+duration(log.minutes)))));
+    daily.append(list);
+  }
+  const w = plan(week), weekly = card("Semana del "+dateLabel(w[0].date,{day:"numeric",month:"short"}));
+  weekly.classList.add("weekly-schedule");
+  const planned = w.reduce((sum,item)=>sum+item.minutes,0);
+  const actual = activeLogs().filter(log=>weekFor(log.date)===week).reduce((sum,log)=>sum+log.minutes,0);
+  weekly.append(trainingLoad(planned,actual));
+  w.forEach(item=>{
+    const line = btn("",()=>selectCalendarDay(item.date,true),"schedule-row");
+    line.append(add(el("span",null,"schedule-date"),el("small",item.day.slice(0,3)),el("strong",Number(item.date.slice(-2)))),
+      add(el("span",null,"schedule-label"),el("strong",activityName(item.type)),
+        el("small",duration(item.minutes)+(item.trip?" · Viaje":"")+(data.checks[item.date]?" · Completada":""))),
+      icon(data.checks[item.date]?"Check":"Next"));
+    if (item.date===selected) line.setAttribute("aria-current","date");
+    weekly.append(line);
+  });
+  layout.append(calendar(),daily);
+  app.append(layout);
   const log=card("Registrar entrenamiento"),{f,finish}=form(log,"Guardar sesión",v=>{
     data.logs.push({id:crypto.randomUUID?.()??String(Date.now())+Math.random(),date:v.date,type:v.type,minutes:Number(v.minutes),archived:false,rpe:Number(v.rpe),distance:Number(v.distance)});
     selected=v.date;month=v.date.slice(0,7);week=weekFor(v.date);save();
   });
+  log.id = "workout-log";
+  log.firstChild.tabIndex = -1;
   const date=field(f,"Fecha","date",selected,"date");
   date.required=true;
   date.id="workout-date";
-  field(f,"Actividad","type","Easy ride","select",["Easy ride","Long ride","Run / walk","Trail / hike","Strength","Other"]);
+  const activity = field(f,"Actividad","type","Easy ride","select",["Easy ride","Long ride","Run / walk","Trail / hike","Strength","Other"]);
+  for (const option of activity.options) option.textContent = activityName(option.value);
   const min=field(f,"Minutos","minutes","","number");min.min=1;min.max=1440;min.required=true;
   const r=field(f,"RPE (1–10)","rpe","","number");r.min=1;r.max=10;
   const d=field(f,"Distancia km (opcional)","distance","","number");d.min=0;d.step=".1";
-  finish();app.append(log);
-  const gym=card("Strength routines");gym.append(el("h3","A · 2 sets to start"),el("p","Squat 6–8 · Romanian deadlift 8 · Bulgarian split squat 8/side · calf raises 12 · plank 30s."),el("h3","B · 2 sets to start"),el("p","Leg press 8 · step-ups 8/side · slow step-downs 6/side · hip thrust 10 · seated calf raises 12 · side plank 30s."),el("small","Moderate load, controlled technique; leave 2–3 reps in reserve. Easy running: alternate jogging and walking, use the talk test."));app.append(gym)}
-function fuel(app){const c=card("Fuel & hydration");c.append(el("p","Comé suficiente para entrenar y recuperar. Probá el combustible en sesiones largas antes de la carrera. No hay metas personalizadas de calorías sin evaluación."));const {f,finish}=form(c,"Guardar nota",v=>{data.nutrition.push({id:crypto.randomUUID(),date:v.date,carbs:v.carbs,water:v.water,note:v.note});save()});field(f,"Fecha","date",today(),"date").required=true;field(f,"Carbohidratos durante la sesión (g)","carbs","","number").min=0;field(f,"Líquidos durante la sesión (ml)","water","","number").min=0;field(f,"Tolerancia / nota","note","","textarea");finish();app.append(c);const h=card("Registro");data.nutrition.slice(-7).reverse().forEach(x=>h.append(el("p",x.date+" · "+(x.carbs||"—")+" g · "+(x.water||"—")+" ml · "+(x.note||""))));app.append(h)}
-function recovery(app){const c=card("Recovery check-in");if(!cloudConfigured)c.append(el("p","Modo de prueba. Evitá ingresar datos sensibles.","warn"));const {f,finish}=form(c,"Guardar check-in",v=>{data.recovery.push({...v,id:crypto.randomUUID()});save()});field(f,"Fecha","date",today(),"date").required=true;field(f,"Energía","energy","Normal","select",["Baja","Normal","Alta"]);field(f,"Fatiga","fatigue","Normal","select",["Baja","Normal","Alta"]);field(f,"Sueño (percepción)","sleep","Normal","select",["Malo","Normal","Bueno"]);finish();app.append(c);const h=card("Últimos check-ins");data.recovery.slice(-7).reverse().forEach(x=>h.append(el("p",x.date+" · energía "+x.energy+" · fatiga "+x.fatigue+" · sueño "+x.sleep)));app.append(h)}
+  finish();app.append(add(el("div",null,"training-grid training-details"),log,weekly));
+  const gym=card("Rutinas de fuerza");gym.append(el("h3","A · 2 sets to start"),el("p","Squat 6–8 · Romanian deadlift 8 · Bulgarian split squat 8/side · calf raises 12 · plank 30s."),el("h3","B · 2 sets to start"),el("p","Leg press 8 · step-ups 8/side · slow step-downs 6/side · hip thrust 10 · seated calf raises 12 · side plank 30s."),el("small","Moderate load, controlled technique; leave 2–3 reps in reserve. Easy running: alternate jogging and walking, use the talk test."));app.append(gym)}
+function fuel(app){app.append(viewHeading("Nutrición"));const c=card("Combustible e hidratación");c.append(el("p","Comé suficiente para entrenar y recuperar. Probá el combustible en sesiones largas antes de la carrera. No hay metas personalizadas de calorías sin evaluación."));const {f,finish}=form(c,"Guardar nota",v=>{data.nutrition.push({id:crypto.randomUUID(),date:v.date,carbs:v.carbs,water:v.water,note:v.note});save()});field(f,"Fecha","date",today(),"date").required=true;field(f,"Carbohidratos durante la sesión (g)","carbs","","number").min=0;field(f,"Líquidos durante la sesión (ml)","water","","number").min=0;field(f,"Tolerancia / nota","note","","textarea");finish();app.append(c);const h=card("Registro");data.nutrition.slice(-7).reverse().forEach(x=>h.append(el("p",x.date+" · "+(x.carbs||"—")+" g · "+(x.water||"—")+" ml · "+(x.note||""))));app.append(h)}
+function recovery(app){app.append(viewHeading("Descanso"));const c=card("Registro de recuperación");if(!cloudConfigured)c.append(el("p","Modo de prueba. Evitá ingresar datos sensibles.","warn"));const {f,finish}=form(c,"Guardar check-in",v=>{data.recovery.push({...v,id:crypto.randomUUID()});save()});field(f,"Fecha","date",today(),"date").required=true;field(f,"Energía","energy","Normal","select",["Baja","Normal","Alta"]);field(f,"Fatiga","fatigue","Normal","select",["Baja","Normal","Alta"]);field(f,"Sueño (percepción)","sleep","Normal","select",["Malo","Normal","Bueno"]);finish();app.append(c);const h=card("Últimos check-ins");data.recovery.slice(-7).reverse().forEach(x=>h.append(el("p",x.date+" · energía "+x.energy+" · fatiga "+x.fatigue+" · sueño "+x.sleep)));app.append(h)}
 function activeLogs(){return data.logs.filter(log=>!log.archived)}
-function progress(app){const g=el("div",null,"grid");g.append(metric("Horas registradas",(activeLogs().reduce((a,x)=>a+(Number(x.minutes)||0),0)/60).toFixed(1)),metric("Sesiones",activeLogs().length));app.append(g);const c=card("Weekly volume");const sums={};activeLogs().forEach(l=>{const d=new Date(l.date+"T12:00:00Z");if(!Number.isFinite(d.getTime()))return;d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);const k=d.toISOString().slice(0,10);sums[k]=(sums[k]||0)+Number(l.minutes||0)});const values=Object.entries(sums).sort().slice(-12),max=Math.max(1,...values.map(x=>x[1]));values.forEach(([d,m])=>c.append(el("small",d+" · "+(m/60).toFixed(1)+" h"),add(el("div",null,"bar"),Object.assign(el("div"),{style:"width:"+Math.min(100,m/max*100)+"%"}))));if(!values.length)c.append(el("p","Todavía no hay sesiones."));app.append(c);const h=card("Workout history");activeLogs().slice().reverse().forEach(x=>h.append(add(el("div",null,"session"),add(el("div",null,"row"),el("strong",x.date+" · "+x.type+" · "+x.minutes+" min"),btn("Eliminar",()=>{if(confirm("¿Eliminar esta sesión?")){if(cloudConfigured)x.archived=true;else data.logs=data.logs.filter(y=>y.id!==x.id);save();render()}})))));app.append(h)}
-function admin(app){const p=card("Athlete profile");const {f,finish}=form(p,"Guardar perfil",v=>{data.profile={...data.profile,...v};save()});field(f,"Nombre (opcional)","name",data.profile.name);field(f,"Edad (opcional)","age",data.profile.age,"number");field(f,"Base / ciudad","base",data.profile.base);field(f,"Horas habituales disponibles","hours",data.profile.hours,"number");field(f,"Objetivo","goal",data.profile.goal,"select",["finish","competitive"]);field(f,"Experiencia running","run",data.profile.run,"textarea");field(f,"Experiencia ciclismo","bike",data.profile.bike,"textarea");finish();p.append(el("small","El perfil es informativo; las cargas son orientativas y no se recalibran automáticamente."));app.append(p);const t=card("Viajes");
+function progress(app) {
+  const logs = activeLogs();
+  const total = logs.reduce((sum,log)=>sum+log.minutes,0);
+  app.append(viewHeading("Progreso"),add(el("div",null,"grid"),
+    metric("Horas registradas",new Intl.NumberFormat("es",{maximumFractionDigits:1}).format(total/60)),
+    metric("Sesiones",logs.length)));
+  const volume = card("Volumen semanal");
+  const totals = new Map();
+  logs.forEach(log=>{
+    const monday = dateAt(weekFor(log.date)*7);
+    totals.set(monday,(totals.get(monday)??0)+log.minutes);
+  });
+  const values = [...totals].sort(([a],[b])=>a.localeCompare(b)).slice(-12);
+  const maximum = Math.max(1,...values.map(([,minutes])=>minutes));
+  for (const [date,minutes] of values) {
+    const bar = el("progress",null,"load-track");
+    bar.max = maximum;
+    bar.value = minutes;
+    bar.setAttribute("aria-label",minutes+" minutos");
+    volume.append(add(el("div",null,"volume-row"),
+      el("strong",dateLabel(date,{day:"numeric",month:"short"})),bar,el("span",duration(minutes))));
+  }
+  if (!values.length) volume.append(el("p","Todavía no hay sesiones registradas.","muted"));
+  const history = card("Historial de entrenamiento");
+  for (const x of logs.slice().reverse()) {
+    const remove = btn("Eliminar",()=>{
+      if (!confirm("¿Eliminar esta sesión?")) return;
+      if (cloudConfigured) data.logs.find(log=>log.id===x.id).archived = true;
+      else data.logs = data.logs.filter(log=>log.id!==x.id);
+      save();
+      render();
+    },"quiet danger");
+    history.append(add(el("div",null,"history-row"),add(el("div"),el("strong",activityName(x.type)),
+      el("small",x.date+" · "+duration(x.minutes))),remove));
+  }
+  if (!logs.length) history.append(el("p","Tus entrenamientos aparecerán cuando registres una sesión.","muted"));
+  app.append(volume,history);
+}
+function admin(app){app.append(viewHeading("Ajustes"));const p=card("Perfil");const {f,finish}=form(p,"Guardar perfil",v=>{data.profile={...data.profile,...v};save()});field(f,"Nombre (opcional)","name",data.profile.name);field(f,"Edad (opcional)","age",data.profile.age,"number");field(f,"Base / ciudad","base",data.profile.base);field(f,"Horas habituales disponibles","hours",data.profile.hours,"number");field(f,"Objetivo","goal",data.profile.goal,"select",["finish","competitive"]);field(f,"Experiencia running","run",data.profile.run,"textarea");field(f,"Experiencia ciclismo","bike",data.profile.bike,"textarea");finish();p.append(el("small","El perfil es informativo; las cargas son orientativas y no se recalibran automáticamente."));app.append(p);const t=card("Viajes");
   t.append(el("p","En viajes superpuestos se aplica la disponibilidad más restrictiva. Los viajes sin ambas fechas quedan como pendientes."));
   data.trips.forEach(trip=>{
     const details=add(el("details",null,"session"),el("summary",(trip.label||"Viaje")+" · "+(trip.start||"Pendiente")+" — "+(trip.end||"Pendiente")));
@@ -333,7 +538,7 @@ function admin(app){const p=card("Athlete profile");const {f,finish}=form(p,"Gua
   });
   tripForm(t,{label:"",start:"",end:"",availability:"Limited"});
   app.append(t);
-  const g=card("Admin & Gear");["GFNY registration","El Cruce lottery / registration","Confirm race dates and rules","Bike tune-up","Trail shoes","Hydration vest","Race nutrition practice","Travel and accommodation","Review readiness with coach"].forEach(k=>{const l=el("label"),x=el("input");x.type="checkbox";x.checked=!!data.gear[k];x.onchange=()=>{data.gear[k]=x.checked;save()};l.append(x,document.createTextNode(" "+k));g.append(l)});app.append(g);const b=card("Datos y respaldos");
+  const g=card("Equipo y preparación");["GFNY registration","El Cruce lottery / registration","Confirm race dates and rules","Bike tune-up","Trail shoes","Hydration vest","Race nutrition practice","Travel and accommodation","Review readiness with coach"].forEach(k=>{const l=el("label"),x=el("input");x.type="checkbox";x.checked=!!data.gear[k];x.onchange=()=>{data.gear[k]=x.checked;save()};l.append(x,document.createTextNode(" "+k));g.append(l)});app.append(g);const b=card("Datos y respaldos");
   if (!cloudConfigured) b.append(el("p","Modo local en un origen compartido. Usá solo datos de prueba y exportá un respaldo antes de cambiar de navegador.","warn"));
   b.append(btn("Exportar JSON",()=>{
     const link=el("a");
@@ -361,7 +566,7 @@ function admin(app){const p=card("Athlete profile");const {f,finish}=form(p,"Gua
     }
   };
   b.append(el("label",cloudConfigured?"Importar y combinar respaldo":"Importar backup (reemplaza datos locales)"),file);
-  app.prepend(b);
+  app.children[0].after(b);
   b.append(btn("Regenerar el plan futuro",()=>{
     if (!confirm("¿Actualizar el plan base desde mañana? Se conservan las sesiones editadas y el historial.")) return;
     for (const [date,session] of Object.entries(generateSchedule())) {
@@ -370,7 +575,7 @@ function admin(app){const p=card("Athlete profile");const {f,finish}=form(p,"Gua
     save();
     render();
   }));
-  if (cloudConfigured) app.prepend(accountCard());
+  if (cloudConfigured) app.children[0].after(accountCard());
 }
 function tripForm(parent,trip) {
   const {f,finish}=form(parent,!trip.id?"Agregar viaje":"Guardar viaje",v=>{

@@ -8,7 +8,7 @@ const types = {
   "index.html":"text/html", "app.css":"text/css", "app.js":"text/javascript",
   "cloud-config.js":"text/javascript", "sheets.js":"text/javascript", "sync.js":"text/javascript",
   "sw.js":"text/javascript", "manifest.webmanifest":"application/manifest+json",
-  "icon-192.png":"image/png", "icon-512.png":"image/png"
+  "icon-192.png":"image/png", "icon-512.png":"image/png", "training-hero.webp":"image/webp"
 };
 let release = 1;
 const server = createServer(async (request,response) => {
@@ -83,7 +83,7 @@ async function exercise(browser, options) {
   await click("Descanso");
   await click("Guardar check-in");
   await click("Progreso");
-  await text("Workout history");
+  await text("Historial de entrenamiento");
   await page.getByRole("button",{name:"Eliminar",exact:true}).first().click();
   assert.equal((await state()).logs.length,1);
   await click("Ajustes");

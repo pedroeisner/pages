@@ -1,16 +1,25 @@
 <!doctype html>
 <html lang="es">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#173e35"><title>Endurance 2027</title>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f8f7f4"><title>Endurance 2027</title>
 <link rel="stylesheet" href="./app.css">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="icon" href="./icon-192.png">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 </head>
-<body><header><div class="eyebrow">TU TEMPORADA</div><h1>Endurance 2027</h1><p class="muted">GFNY → El Cruce</p></header>
+<body>
+<header class="site-header">
+  <div class="header-inner">
+    <div class="wordmark">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <h1>Endurance <span>2027</span></h1>
+    </div>
+    <nav aria-label="Secciones" id="nav"></nav>
+  </div>
+</header>
 <p id="sync-status" role="status" hidden></p>
-<nav aria-label="Secciones" id="nav"></nav><div id="notice" role="status" aria-live="polite"></div>
-<main id="app" class="tabs"><section class="card"><h2>Training dashboard</h2><p>La app necesita JavaScript. Abrila desde un navegador normal, no desde la vista previa de un archivo.</p></section></main>
+<div id="notice" role="status" aria-live="polite"></div>
+<main id="app" class="content"><section class="card"><h2>Entrenamiento</h2><p>La app necesita JavaScript. Abrila desde un navegador normal, no desde la vista previa de un archivo.</p></section></main>
 <script src="./cloud-config.js" defer></script>
 <script src="./sheets.js" defer></script>
 <script src="./sync.js" defer></script>
